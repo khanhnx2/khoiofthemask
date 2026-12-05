@@ -195,6 +195,10 @@ export class GameRoot extends Component {
                 this.sound.play('sfx-chaser');
                 this.flashText('Rắn đen đang đuổi theo!', 'Chạy tiếp đi, đừng đứng yên! Sau 20 giây nó sẽ biến mất.');
                 break;
+            case 'chaserEnd':
+                this.sound.play('sfx-power');
+                this.flashText(`${this.save.hero.name} chạy với tốc độ ánh sáng!`, 'Rắn đen đã biến mất.');
+                break;
             case 'collect':
                 switch (e.item) {
                     case Item.Firefly: this.sound.play('sfx-firefly', 0.5); break;

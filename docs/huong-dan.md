@@ -13,7 +13,7 @@ Game arcade dọc cho điện thoại, làm bằng **Cocos Creator 3.8**. Bạn 
 - Nhặt **đom đóm** (điểm), **xu** (tiền mua đèn mới), **sao** (3 sao mỗi màn).
 - Tránh **gai**, **dơi**, **tên** từ ống phóng và **Bóng Tối** dâng từ dưới lên.
 - **Rắn khổng lồ**: màn hình nháy đỏ, có còi báo, và hàng ngang hoặc cột dọc bạn đang đứng được tô đỏ kèm mũi tên chỉ hướng rắn chạy. Khoảng 1,6 giây sau, rắn lao qua hết hàng hoặc cột đó (trái sang phải, phải sang trái, trên xuống hoặc dưới lên), xuyên qua cả tường. Hãy rời khỏi hàng hoặc cột đó trước khi rắn tới. Rắn có thể xuất hiện ở mọi màn (màn sau xuất hiện dày hơn) và trong chế độ Vô Tận từ độ cao 12.
-- **Rắn đen**: xuất hiện ngẫu nhiên phía sau bạn rồi bò theo đúng đường bạn đã đi, trong 20 giây thì biến mất (thanh trạng thái đếm ngược "RẮN ĐEN …s"). Nó chậm hơn người đang lướt nhưng nhanh hơn người đứng yên, nên hãy tiếp tục di chuyển. Khiên đỡ được một lần và đẩy nó lùi lại, Băng giá làm nó đứng im. Có ở mọi màn và trong chế độ Vô Tận từ độ cao 20.
+- **Rắn đen**: xuất hiện ngẫu nhiên phía sau bạn rồi bò theo đúng đường bạn đã đi, trong 20 giây thì biến mất (thanh trạng thái đếm ngược "RẮN ĐEN …s"; khi nó biến mất sẽ hiện dòng chữ "Khôi/Nguyên chạy với tốc độ ánh sáng!"). Nó chậm hơn người đang lướt nhưng nhanh hơn người đứng yên, nên hãy tiếp tục di chuyển. Khiên đỡ được một lần và đẩy nó lùi lại, Băng giá làm nó đứng im. Có ở mọi màn và trong chế độ Vô Tận từ độ cao 20.
 - **Tốc độ rắn**: cả hai loại rắn chạy nhanh dần theo màn (rắn khổng lồ từ 15 lên 24 ô/giây, rắn đen từ 3,5 lên 6 ô/giây ở màn 100). Trong chế độ Vô Tận, mỗi loại nhanh dần theo số lần nó đã xuất hiện và đạt tốc độ tối đa từ lần thứ 13.
 - Vật phẩm hỗ trợ:
   - **Khiên**: đỡ một đòn, sau đó bất tử 1,5 giây.
