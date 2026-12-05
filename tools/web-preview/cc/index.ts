@@ -384,10 +384,29 @@ const runtime = {
     },
 };
 
-/** Start the preview: build a scene with an empty Canvas, like a fresh Cocos 2D scene. */
+/**
+ * Start the preview once the page has a real, settled size. An installed iPhone app can report
+ * a zero or temporary size for the first frames; laying the game out then would break it.
+ */
 export function bootPreview(canvasEl: HTMLCanvasElement): void {
-    const ctx = canvasEl.getContext('2d')!;
     runtime.stage = canvasEl.parentElement;
+    let last = '';
+    let stable = 0;
+    let frames = 0;
+    const wait = () => {
+        const f = frameCss();
+        const key = `${f.w}x${f.h}`;
+        stable = f.w > 50 && f.h > 50 && key === last ? stable + 1 : 0;
+        last = key;
+        // Boot after 3 identical frames, or after ~2 s whatever happens.
+        if (stable >= 3 || ++frames > 120) start(canvasEl);
+        else requestAnimationFrame(wait);
+    };
+    requestAnimationFrame(wait);
+}
+
+function start(canvasEl: HTMLCanvasElement): void {
+    const ctx = canvasEl.getContext('2d')!;
     const resize = () => {
         const dpr = window.devicePixelRatio || 1;
         const f = frameCss();
@@ -564,7 +583,9 @@ let audioCtx: AudioContext | null = null;
 
 function ctxAudio(): AudioContext {
     if (!audioCtx) {
-        audioCtx = new AudioContext();
+        // Older iOS Safari only has the prefixed webkitAudioContext.
+        const Ctor = window.AudioContext || (window as any).webkitAudioContext;
+        audioCtx = new Ctor() as AudioContext;
         // Browsers start audio suspended until the first user gesture.
         const resume = () => { void audioCtx?.resume(); };
         // iOS only unlocks audio on touchend/click, so listen to the end of a touch too.
@@ -624,7 +645,8 @@ export const resources = {
     load(path: string, _type: unknown, cb: (err: Error | null, asset: AudioClip | null) => void): void {
         fetch(`res/${path}.mp3`)
             .then((r) => { if (!r.ok) throw new Error(`${r.status} ${path}`); return r.arrayBuffer(); })
-            .then((buf) => ctxAudio().decodeAudioData(buf))
+            // Callback form: older Safari's decodeAudioData does not return a promise.
+            .then((buf) => new Promise<AudioBuffer>((ok, fail) => ctxAudio().decodeAudioData(buf, ok, fail)))
             .then((decoded) => cb(null, new AudioClip(decoded)))
             .catch((e) => cb(e, null));
     },

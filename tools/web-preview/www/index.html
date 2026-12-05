@@ -45,6 +45,15 @@
         <button type="button">CẬP NHẬT</button>
     </div>
     <script>
+        // Show script errors on screen, so a broken start on a phone is visible instead of a black page.
+        window.addEventListener('error', function (e) {
+            var box = document.getElementById('error') || document.body.appendChild(Object.assign(document.createElement('pre'), { id: 'error' }));
+            box.style.cssText = 'position:fixed;left:8px;right:8px;top:calc(8px + env(safe-area-inset-top));z-index:20;margin:0;padding:10px;'
+                + 'background:#3a0d16;color:#fff;font:12px monospace;white-space:pre-wrap;border-radius:8px';
+            box.textContent += 'Lỗi: ' + e.message + (e.filename ? ' (' + e.filename.split('/').pop() + ':' + e.lineno + ')' : '') + '\n';
+        });
+    </script>
+    <script>
         // PWA: offline play and an update button when a new version is deployed.
         (function () {
             if (!('serviceWorker' in navigator)) return;

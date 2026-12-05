@@ -7,7 +7,7 @@
     },
     "scripts": {
         "test": "tsc -p tests/tsconfig.json && node --test \".test-build/tests/*.test.js\"",
-        "preview:build": "node tools/web-preview/prepare-www.js && esbuild tools/web-preview/main.ts --bundle --tsconfig=tools/web-preview/tsconfig.json --alias:cc=./tools/web-preview/cc --outfile=tools/web-preview/www/game.js",
+        "preview:build": "node tools/web-preview/prepare-www.js && esbuild tools/web-preview/main.ts --bundle --target=es2017 --tsconfig=tools/web-preview/tsconfig.json --alias:cc=./tools/web-preview/cc --outfile=tools/web-preview/www/game.js",
         "preview": "npm run preview:build -- --servedir=tools/web-preview/www --serve=8723"
     },
     "devDependencies": {
