@@ -12,7 +12,8 @@ Game arcade dọc cho điện thoại, làm bằng **Cocos Creator 3.8**. Bạn 
 - Vuốt trong lúc đang lướt: lệnh được ghi nhớ và chạy ngay khi Khôi dừng.
 - Nhặt **đom đóm** (điểm), **xu** (tiền mua đèn mới), **sao** (3 sao mỗi màn).
 - Tránh **gai**, **dơi**, **tên** từ ống phóng và **Bóng Tối** dâng từ dưới lên.
-- **Rắn khổng lồ**: màn hình nháy đỏ, có còi báo, và hàng ngang hoặc cột dọc bạn đang đứng được tô đỏ kèm mũi tên chỉ hướng rắn chạy. Khoảng 1,6 giây sau, rắn lao qua hết hàng hoặc cột đó (trái sang phải, phải sang trái, trên xuống hoặc dưới lên), xuyên qua cả tường. Hãy rời khỏi hàng hoặc cột đó trước khi rắn tới. Rắn có ở màn 7, màn 8 và chế độ Vô Tận (từ độ cao 12 trở lên, càng lên cao càng hay xuất hiện).
+- **Rắn khổng lồ**: màn hình nháy đỏ, có còi báo, và hàng ngang hoặc cột dọc bạn đang đứng được tô đỏ kèm mũi tên chỉ hướng rắn chạy. Khoảng 1,6 giây sau, rắn lao qua hết hàng hoặc cột đó (trái sang phải, phải sang trái, trên xuống hoặc dưới lên), xuyên qua cả tường. Hãy rời khỏi hàng hoặc cột đó trước khi rắn tới. Rắn có thể xuất hiện ở mọi màn (màn sau xuất hiện dày hơn) và trong chế độ Vô Tận từ độ cao 12.
+- **Rắn đen**: xuất hiện ngẫu nhiên phía sau bạn rồi bò theo đúng đường bạn đã đi, trong 20 giây thì biến mất (thanh trạng thái đếm ngược "RẮN ĐEN …s"). Nó chậm hơn người đang lướt nhưng nhanh hơn người đứng yên, nên hãy tiếp tục di chuyển. Khiên đỡ được một lần và đẩy nó lùi lại, Băng giá làm nó đứng im. Có ở mọi màn và trong chế độ Vô Tận từ độ cao 20.
 - Vật phẩm hỗ trợ:
   - **Khiên**: đỡ một đòn, sau đó bất tử 1,5 giây.
   - **Nam châm**: hút đom đóm và xu xung quanh trong 10 giây.
@@ -65,7 +66,7 @@ Nhạc và hiệu ứng là nhạc gốc, được tổng hợp bằng code tron
 
 - `music-menu`: nhạc nhẹ 90 BPM cho menu, 43 giây, lặp lại.
 - `music-game`: nhạc dồn dập 128 BPM khi chơi, 30 giây, lặp lại. Giai điệu dùng âm giai ngũ cung La thứ.
-- `sfx-*`: lướt, đom đóm, xu, sao, power-up, vỡ khiên, chết, qua màn, bấm nút, còi báo rắn và tiếng rắn lao qua.
+- `sfx-*`: lướt, đom đóm, xu, sao, power-up, vỡ khiên, chết, qua màn, bấm nút, còi báo rắn, tiếng rắn lao qua và tiếng gầm của rắn đen.
 
 Nút **♪ BẬT/TẮT** nằm ở góc menu và trong màn tạm dừng. Lựa chọn này được lưu lại. Muốn sửa giai điệu, bạn chỉnh các dòng nốt trong script rồi chạy lại (cần `numpy` và `ffmpeg`):
 
@@ -86,7 +87,7 @@ assets/scripts/
     types.ts            Hướng, ô bản đồ, vật phẩm
     grid.ts             Lưới bản đồ và luật lướt (computeSlide)
     world.ts            Vật phẩm, dơi, ống tên, mũi tên
-    snake.ts            Rắn khổng lồ: báo động rồi lao qua một hàng hoặc một cột
+    snake.ts            Rắn khổng lồ (lao qua một hàng/cột) và rắn đen (bò theo đường đã đi)
     game-session.ts     Mô phỏng một lượt chơi (di chuyển, va chạm, power-up, Bóng Tối)
     level-parser.ts     Đọc màn chơi dạng chữ ASCII
     levels.ts           8 màn làm tay, ghép với màn sinh tự động

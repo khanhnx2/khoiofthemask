@@ -213,6 +213,12 @@ def sfx():
     hiss = np.convolve(noise(len(run_t), 11), np.ones(3) / 3, mode='same') * 0.35
     rumble = square(55 + 25 * np.sin(2 * np.pi * 9 * run_t), run_t, duty=0.3) * 0.25
     snake_run = (hiss + rumble) * np.sin(np.pi * run_t / run_t[-1]) ** 0.7
+    # Black chaser: a low, rising growl with a hiss on top, then three menacing low notes.
+    growl_t = t_axis(1.2)
+    growl = square(70 + 60 * growl_t / growl_t[-1] + 6 * np.sin(2 * np.pi * 11 * growl_t), growl_t, duty=0.35) * 0.35
+    growl += np.convolve(noise(len(growl_t), 21), np.ones(4) / 4, mode='same') * 0.18 * (growl_t / growl_t[-1])
+    growl *= envelope(len(growl_t), attack=0.08, release=0.25)
+    chaser = np.concatenate([growl, seq(['E3', 'D#3', 'A2'], 0.16, square, 0.4, duty=0.5)])
     death_t = t_axis(0.7)
     death = sweep(620, 70, 0.7, square, 0.45, duty=0.5) + noise(len(death_t), 3) * np.exp(-death_t * 6) * 0.25
     return {
@@ -227,6 +233,7 @@ def sfx():
         'sfx-click': seq(['E6'], 0.035, square, 0.25, duty=0.5),
         'sfx-snake-warn': warn,
         'sfx-snake-run': snake_run,
+        'sfx-chaser': chaser,
     }
 
 

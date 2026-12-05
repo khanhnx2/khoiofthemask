@@ -3,7 +3,7 @@ import { GameSession, SessionEvent } from '../logic/game-session';
 import { DIR_VEC, Dir, Item, Tile, dartTileDir } from '../logic/types';
 import { Hero, LanternSkin } from '../logic/save-data';
 import { drawHero } from './hero-art';
-import { SNAKE_LENGTH } from '../logic/snake';
+import { CHASER_LENGTH, SNAKE_LENGTH } from '../logic/snake';
 import { PALETTE, hex, withAlpha } from './palette';
 import { makeNode } from './ui-kit';
 
@@ -381,6 +381,7 @@ export class WorldView {
             this.drawBat(g, this.cx(bat.x), this.cy(bat.y), frozen);
         }
 
+        this.drawChaser(g, frozen);
         if (s.state !== 'dead') this.drawPlayer(g);
 
         if (frozen) {
@@ -389,6 +390,50 @@ export class WorldView {
             const bottom = -this.screenH / 2 - this.root.position.y;
             g.rect(-this.screenW / 2 + 5, bottom + 5, this.screenW - 10, this.screenH - 10);
             g.stroke();
+        }
+    }
+
+    /** The black snake slithering along the player's trail, blinking out in its last seconds. */
+    private drawChaser(g: Graphics, frozen: boolean): void {
+        const s = this.session;
+        const c = s.chaser;
+        if (!c) return;
+        if (c.timeLeft < 3 && Math.floor(this.time * 10) % 2 === 0) return;
+        const steps = CHASER_LENGTH * 3;
+        for (let i = steps; i >= 0; i--) {
+            const p = c.pointAt(s.trail, i / 3);
+            const x = this.cx(p.x);
+            const y = this.cy(p.y);
+            const r = 23 - i * 0.7;
+            g.fillColor = withAlpha(PALETTE.chaserEdge, 120);
+            g.circle(x, y, r + 3);
+            g.fill();
+            g.fillColor = frozen ? PALETTE.freeze : (i % 2 === 0 ? PALETTE.chaser : PALETTE.chaserScale);
+            g.circle(x, y, r);
+            g.fill();
+        }
+        // Head with glowing red eyes, facing along the trail.
+        const h = c.pointAt(s.trail, 0);
+        const b = c.pointAt(s.trail, 0.5);
+        let ax = h.x - b.x;
+        let ay = h.y - b.y;
+        const len = Math.hypot(ax, ay) || 1;
+        ax /= len;
+        ay /= len;
+        const hx = this.cx(h.x) + ax * 8;
+        const hy = this.cy(h.y) + ay * 8;
+        g.fillColor = frozen ? PALETTE.freeze : PALETTE.chaser;
+        g.circle(hx, hy, 26);
+        g.fill();
+        for (const side of [1, -1]) {
+            const ex = hx + ax * 10 - ay * 10 * side;
+            const ey = hy + ay * 10 + ax * 10 * side;
+            g.fillColor = withAlpha(PALETTE.chaserEye, 90);
+            g.circle(ex, ey, 9);
+            g.fill();
+            g.fillColor = PALETTE.chaserEye;
+            g.circle(ex, ey, 5);
+            g.fill();
         }
     }
 

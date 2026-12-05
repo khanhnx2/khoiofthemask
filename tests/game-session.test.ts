@@ -5,6 +5,7 @@ import { computeSlide } from '../assets/scripts/logic/grid';
 import { parseLevel } from '../assets/scripts/logic/level-parser';
 import { EndlessGenerator } from '../assets/scripts/logic/endless-generator';
 import { Dir, Item } from '../assets/scripts/logic/types';
+import { CHASER_TIME, Chaser, Trail } from '../assets/scripts/logic/snake';
 
 function session(rows: string[], darkness = 0) {
     return new GameSession(parseLevel({ name: 'test', rows }), { mode: 'level', darknessSpeed: darkness });
@@ -119,7 +120,7 @@ test('endless sessions keep generating ahead of the player', () => {
 test('a snake warns first, then runs along the player\'s row or column through the walls', () => {
     for (const seed of [1, 2, 3, 4, 5, 6]) {
         const rows = ['#######', '#  #  #', '#P # ##', '#######'];
-        const s = new GameSession(parseLevel({ name: 't', rows }), { mode: 'level', darknessSpeed: 0, snakeEvery: 1, seed });
+        const s = new GameSession(parseLevel({ name: 't', rows }), { mode: 'level', darknessSpeed: 0, snakeEvery: 1, noChaser: true, seed });
         s.move(Dir.Up); // starts the run, then the player just waits in place
         run(s, 0.5);
         const { cellX, cellY } = s.player;
@@ -138,7 +139,7 @@ test('snakes come from all four sides', () => {
     const seen = new Set<string>();
     for (let seed = 1; seed <= 40; seed++) {
         const s = new GameSession(parseLevel({ name: 't', rows: ['#####', '#P  #', '#####'] }),
-            { mode: 'level', darknessSpeed: 0, snakeEvery: 1, seed });
+            { mode: 'level', darknessSpeed: 0, snakeEvery: 1, noChaser: true, seed });
         s.move(Dir.Right);
         run(s, 5);
         const warn = s.events.find((e) => e.type === 'snakeWarn');
@@ -149,7 +150,7 @@ test('snakes come from all four sides', () => {
 
 test('leaving the lane during the warning dodges the snake', () => {
     const rows = ['#####', '#   #', '#   #', '#P  #', '#####'];
-    const s = new GameSession(parseLevel({ name: 't', rows }), { mode: 'level', darknessSpeed: 0, snakeEvery: 1, seed: 5 });
+    const s = new GameSession(parseLevel({ name: 't', rows }), { mode: 'level', darknessSpeed: 0, snakeEvery: 1, noChaser: true, seed: 5 });
     s.move(Dir.Right);
     let dodged = 0;
     for (let t = 0; t < 30; t += 1 / 60) {
@@ -176,4 +177,40 @@ test('endless snakes only start after climbing a little', () => {
     run(s, 20);
     assert.ok(s.height < 12);
     assert.ok(!s.events.some((e) => e.type === 'snakeWarn'));
+});
+
+test('the black chaser appears at random and catches a player who stands still', () => {
+    const rows = ['#############', '#P          #', '#############'];
+    const s = new GameSession(parseLevel({ name: 't', rows }), { mode: 'level', darknessSpeed: 0, seed: 2 });
+    s.move(Dir.Right); // 11 tiles: enough trail for the snake to start behind the player
+    run(s, 60);
+    assert.ok(s.events.some((e) => e.type === 'chaserStart'));
+    const death = s.events.find((e) => e.type === 'death');
+    assert.ok(death && death.type === 'death' && death.cause === 'chaser');
+});
+
+test('a shield shoves the black chaser back instead of ending the run', () => {
+    const rows = ['#############', '#P          #', '#############'];
+    const s = new GameSession(parseLevel({ name: 't', rows }), { mode: 'level', darknessSpeed: 0, seed: 2 });
+    s.move(Dir.Right);
+    s.shield = true;
+    for (let t = 0; t < 60 && !s.events.some((e) => e.type === 'shieldBreak'); t += 1 / 60) s.update(1 / 60);
+    assert.ok(s.events.some((e) => e.type === 'shieldBreak'));
+    assert.equal(s.state, 'playing');
+    assert.ok(s.chaser && !s.chaser.touches(s.trail, s.player.x, s.player.y, 0.62));
+});
+
+test('the black chaser never catches a player who keeps moving, and vanishes after 20 s', () => {
+    const trail = new Trail(0, 0);
+    let x = 0;
+    trail.follow(x += 12, 0); // a head start, like the trail the snake waits for
+    const chaser = new Chaser(trail);
+    for (let t = 0; t < CHASER_TIME; t += 1 / 60) {
+        // A player who stops 0.5 s after each 4-tile slide still averages ~7 tiles/s.
+        if (Math.floor(t / 0.6) !== Math.floor((t + 1 / 60) / 0.6)) trail.follow(x += 4, 0);
+        chaser.update(1 / 60, trail);
+        assert.ok(!chaser.touches(trail, x, 0, 0.62), `caught at ${t.toFixed(2)} s`);
+    }
+    chaser.update(1 / 60, trail);
+    assert.ok(chaser.done);
 });

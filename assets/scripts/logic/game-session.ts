@@ -1,13 +1,13 @@
 import { EndlessGenerator } from './endless-generator';
 import { computeSlide } from './grid';
 import { Rng } from './rng';
-import { Snake, SnakeAxis } from './snake';
+import { CHASER_START_GAP, Chaser, Snake, SnakeAxis, TRAIL_STEP, Trail } from './snake';
 import { DIR_VEC, Dir, Item, POWER_UP_DURATION, Point, Tile } from './types';
 import { World } from './world';
 
 export type GameMode = 'level' | 'endless';
 export type GameState = 'ready' | 'playing' | 'won' | 'dead';
-export type DeathCause = 'spike' | 'bat' | 'dart' | 'darkness' | 'snake';
+export type DeathCause = 'spike' | 'bat' | 'dart' | 'darkness' | 'snake' | 'chaser';
 
 export type SessionEvent =
     | { type: 'collect'; item: Item; x: number; y: number }
@@ -17,6 +17,8 @@ export type SessionEvent =
     | { type: 'death'; cause: DeathCause; x: number; y: number }
     | { type: 'snakeWarn'; axis: SnakeAxis; line: number; dir: 1 | -1 }
     | { type: 'snakeRun'; axis: SnakeAxis; line: number; dir: 1 | -1 }
+    | { type: 'chaserStart' }
+    | { type: 'chaserEnd' }
     | { type: 'win' };
 
 /** Tiles per second while sliding. */
@@ -26,6 +28,8 @@ const MAGNET_RADIUS = 2.6;
 const INVULN_TIME = 1.5;
 /** Endless runs get snakes once the player has climbed this many rows. */
 export const ENDLESS_SNAKE_HEIGHT = 12;
+/** Endless runs get the black chaser once the player has climbed this many rows. */
+export const ENDLESS_CHASER_HEIGHT = 20;
 
 export interface SessionOptions {
     mode: GameMode;
@@ -36,6 +40,8 @@ export interface SessionOptions {
     snakeEvery?: number;
     /** Seed for random snake timing and sides (tests pass a fixed one). */
     seed?: number;
+    /** Turn the black chaser snake off (it is on by default, appearing at random). */
+    noChaser?: boolean;
 }
 
 export class Player {
@@ -109,6 +115,12 @@ export class GameSession {
     private readonly snakeEvery: number;
     private snakeTimer = 0;
     private readonly rng: Rng;
+    /** Where the player has been; the black chaser follows it. */
+    readonly trail: Trail;
+    /** The black snake chasing the player, if any. */
+    chaser: Chaser | null = null;
+    private readonly chaserEnabled: boolean;
+    private chaserTimer = 0;
 
     private pendingDir: Dir | null = null;
 
@@ -125,6 +137,9 @@ export class GameSession {
         this.snakeEvery = opts.snakeEvery ?? 0;
         this.rng = new Rng(opts.seed ?? Date.now());
         this.snakeTimer = this.nextSnakeDelay();
+        this.trail = new Trail(world.start.x, world.start.y);
+        this.chaserEnabled = !opts.noChaser;
+        this.chaserTimer = this.nextChaserDelay();
         if (this.generator) this.generator.generateUntil(this.player.cellY + 40);
     }
 
@@ -162,6 +177,7 @@ export class GameSession {
 
         this.updatePlayer(dt);
         if (this.isOver) return;
+        this.trail.follow(this.player.x, this.player.y);
 
         if (this.freezeTime <= 0) {
             this.updateHazards(dt);
@@ -169,6 +185,8 @@ export class GameSession {
             if (this.state === 'playing') this.updateDarkness(dt);
             if (this.isOver) return;
             if (this.state === 'playing') this.updateSnake(dt);
+            if (this.isOver) return;
+            if (this.state === 'playing') this.updateChaser(dt);
             if (this.isOver) return;
         }
 
@@ -319,6 +337,37 @@ export class GameSession {
         if (snake.phase === 'gone') {
             this.snake = null;
             this.snakeTimer = this.nextSnakeDelay();
+        }
+    }
+
+    /** Random wait before the next black chaser. */
+    private nextChaserDelay(): number {
+        return 10 + this.rng.next() * 25;
+    }
+
+    private updateChaser(dt: number): void {
+        const p = this.player;
+        if (!this.chaser) {
+            if (!this.chaserEnabled) return;
+            if (this.mode === 'endless' && this.height < ENDLESS_CHASER_HEIGHT) return;
+            this.chaserTimer -= dt;
+            // Wait until the trail is long enough for the snake to start well behind the player.
+            if (this.chaserTimer > 0 || this.trail.last - this.trail.first < CHASER_START_GAP / TRAIL_STEP) return;
+            this.chaser = new Chaser(this.trail);
+            this.events.push({ type: 'chaserStart' });
+            return;
+        }
+        const chaser = this.chaser;
+        chaser.update(dt, this.trail);
+        if (this.invulnTime <= 0 && chaser.touches(this.trail, p.x, p.y, HIT_RADIUS)) {
+            this.hit('chaser');
+            if (this.isOver) return;
+            chaser.knockBack(this.trail); // the shield shoved it back
+        }
+        if (chaser.done) {
+            this.chaser = null;
+            this.chaserTimer = this.nextChaserDelay();
+            this.events.push({ type: 'chaserEnd' });
         }
     }
 

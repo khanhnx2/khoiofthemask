@@ -26,6 +26,8 @@ const ENDLESS_DARKNESS_SPEED = 0.8;
 /** Pause between the end of a run and the result panel, so the death or win effect can play. */
 const RESULT_DELAY = 0.9;
 const LEVELS_PER_PAGE = 20;
+/** Levels without their own snake pace still get a crossing snake now and then. */
+const DEFAULT_SNAKE_EVERY = 14;
 
 const DEATH_TEXT: Record<DeathCause, (name: string) => string> = {
     spike: (n) => `${n} chạm phải gai!`,
@@ -33,6 +35,7 @@ const DEATH_TEXT: Record<DeathCause, (name: string) => string> = {
     dart: (n) => `${n} trúng phải tên!`,
     darkness: (n) => `Bóng Tối đã nuốt chửng ${n}!`,
     snake: (n) => `${n} bị rắn khổng lồ cuốn đi!`,
+    chaser: (n) => `Rắn đen đã đuổi kịp ${n}!`,
 };
 
 interface Hud {
@@ -155,7 +158,7 @@ export class GameRoot extends Component {
         const def = LEVELS[index];
         this.levelIndex = index;
         this.beginSession(new GameSession(parseLevel(def), {
-            mode: 'level', darknessSpeed: def.darkness ?? 0, snakeEvery: def.snakes ?? 0,
+            mode: 'level', darknessSpeed: def.darkness ?? 0, snakeEvery: def.snakes ?? DEFAULT_SNAKE_EVERY,
         }));
         this.flashText(`Màn ${index + 1}: ${def.name}`, def.hint);
     }
@@ -187,6 +190,10 @@ export class GameRoot extends Component {
             case 'win': this.sound.play('sfx-win'); break;
             case 'snakeWarn': this.sound.play('sfx-snake-warn'); break;
             case 'snakeRun': this.sound.play('sfx-snake-run'); break;
+            case 'chaserStart':
+                this.sound.play('sfx-chaser');
+                this.flashText('Rắn đen đang đuổi theo!', 'Chạy tiếp đi, đừng đứng yên! Sau 20 giây nó sẽ biến mất.');
+                break;
             case 'collect':
                 switch (e.item) {
                     case Item.Firefly: this.sound.play('sfx-firefly', 0.5); break;
@@ -277,6 +284,7 @@ export class GameRoot extends Component {
         if (s.shield) effects.push('KHIÊN');
         if (s.magnetTime > 0) effects.push(`NAM CHÂM ${Math.ceil(s.magnetTime)}s`);
         if (s.freezeTime > 0) effects.push(`BĂNG ${Math.ceil(s.freezeTime)}s`);
+        if (s.chaser) effects.push(`RẮN ĐEN ${Math.ceil(s.chaser.timeLeft)}s`);
         const status = effects.join('  •  ');
         const key = `${left}|${s.score}|${s.coins}|${status}`;
         if (key === this.hudCache) return;
