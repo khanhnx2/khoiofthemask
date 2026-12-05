@@ -1,7 +1,8 @@
 /** Seconds of warning (screen flash + alarm) before the snake bursts across its lane. */
 export const SNAKE_WARN_TIME = 1.6;
-/** Tiles per second while the snake runs. */
+/** Tiles per second while the snake runs: from the first level to the hardest. */
 export const SNAKE_SPEED = 15;
+export const SNAKE_SPEED_MAX = 24;
 /** Body length in tiles, head included. */
 export const SNAKE_LENGTH = 5;
 /** A vertical snake starts and ends this many rows away from the target row (off screen). */
@@ -27,12 +28,15 @@ export class Snake {
     /** Head position along the lane, in tiles (x for a row, y for a column). */
     head: number;
     private readonly end: number;
+    /** Tiles per second while running. */
+    readonly speed: number;
 
     /**
      * `width` is the map width (rows start and end fully off the board);
      * `aroundY` is the row a column snake is aimed at (it starts and ends off screen).
      */
-    constructor(axis: SnakeAxis, line: number, dir: 1 | -1, width: number, aroundY = 0) {
+    constructor(axis: SnakeAxis, line: number, dir: 1 | -1, width: number, aroundY = 0, speed = SNAKE_SPEED) {
+        this.speed = speed;
         this.axis = axis;
         this.line = line;
         this.dir = dir;
@@ -70,7 +74,7 @@ export class Snake {
             return true;
         }
         if (this.phase === 'run') {
-            this.head += this.dir * SNAKE_SPEED * dt;
+            this.head += this.dir * this.speed * dt;
             if ((this.head - this.end) * this.dir >= 0) this.phase = 'gone';
         }
         return false;
@@ -94,8 +98,12 @@ export class Snake {
 export const TRAIL_STEP = 0.25;
 /** Seconds the black snake chases before it vanishes. */
 export const CHASER_TIME = 20;
-/** Tiles per second along the trail: slower than a moving player, faster than one who waits. */
-export const CHASER_SPEED = 4.5;
+/**
+ * Tiles per second along the trail, from the first level to the hardest:
+ * slower than a moving player, faster than one who waits.
+ */
+export const CHASER_SPEED = 3.5;
+export const CHASER_SPEED_MAX = 6;
 /** How far back along the trail (in tiles) the black snake appears. */
 export const CHASER_START_GAP = 10;
 /** Body length in tiles. */
@@ -154,8 +162,10 @@ export class Chaser {
     /** Absolute trail index of the head. */
     head: number;
     time = 0;
+    readonly speed: number;
 
-    constructor(trail: Trail) {
+    constructor(trail: Trail, speed = CHASER_SPEED) {
+        this.speed = speed;
         this.head = Math.max(trail.first, trail.last - CHASER_START_GAP / TRAIL_STEP);
     }
 
@@ -169,7 +179,7 @@ export class Chaser {
 
     update(dt: number, trail: Trail): void {
         this.time += dt;
-        this.head = Math.min(trail.last, this.head + (CHASER_SPEED / TRAIL_STEP) * dt);
+        this.head = Math.min(trail.last, this.head + (this.speed / TRAIL_STEP) * dt);
     }
 
     /** Map position `back` tiles behind the head (0 = head). */

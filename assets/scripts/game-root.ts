@@ -159,6 +159,7 @@ export class GameRoot extends Component {
         this.levelIndex = index;
         this.beginSession(new GameSession(parseLevel(def), {
             mode: 'level', darknessSpeed: def.darkness ?? 0, snakeEvery: def.snakes ?? DEFAULT_SNAKE_EVERY,
+            progress: index / Math.max(1, LEVELS.length - 1),
         }));
         this.flashText(`Màn ${index + 1}: ${def.name}`, def.hint);
     }

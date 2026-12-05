@@ -1,7 +1,9 @@
 import { EndlessGenerator } from './endless-generator';
 import { computeSlide } from './grid';
 import { Rng } from './rng';
-import { CHASER_START_GAP, Chaser, Snake, SnakeAxis, TRAIL_STEP, Trail } from './snake';
+import {
+    CHASER_SPEED, CHASER_SPEED_MAX, CHASER_START_GAP, Chaser, SNAKE_SPEED, SNAKE_SPEED_MAX, Snake, SnakeAxis, TRAIL_STEP, Trail,
+} from './snake';
 import { DIR_VEC, Dir, Item, POWER_UP_DURATION, Point, Tile } from './types';
 import { World } from './world';
 
@@ -30,6 +32,8 @@ const INVULN_TIME = 1.5;
 export const ENDLESS_SNAKE_HEIGHT = 12;
 /** Endless runs get the black chaser once the player has climbed this many rows. */
 export const ENDLESS_CHASER_HEIGHT = 20;
+/** Endless: each snake reaches top speed after this many appearances of its kind. */
+export const ENDLESS_SPEEDUP_APPEARANCES = 12;
 
 export interface SessionOptions {
     mode: GameMode;
@@ -42,6 +46,8 @@ export interface SessionOptions {
     seed?: number;
     /** Turn the black chaser snake off (it is on by default, appearing at random). */
     noChaser?: boolean;
+    /** Levels: 0 for the first level up to 1 for the last; both snakes get faster with it. */
+    progress?: number;
 }
 
 export class Player {
@@ -121,6 +127,10 @@ export class GameSession {
     chaser: Chaser | null = null;
     private readonly chaserEnabled: boolean;
     private chaserTimer = 0;
+    private readonly progress: number;
+    /** How many crossing snakes / black chasers have appeared this run. */
+    snakesSeen = 0;
+    chasersSeen = 0;
 
     private pendingDir: Dir | null = null;
 
@@ -137,6 +147,7 @@ export class GameSession {
         this.snakeEvery = opts.snakeEvery ?? 0;
         this.rng = new Rng(opts.seed ?? Date.now());
         this.snakeTimer = this.nextSnakeDelay();
+        this.progress = Math.max(0, Math.min(1, opts.progress ?? 0));
         this.trail = new Trail(world.start.x, world.start.y);
         this.chaserEnabled = !opts.noChaser;
         this.chaserTimer = this.nextChaserDelay();
@@ -324,7 +335,9 @@ export class GameSession {
             const axis: SnakeAxis = this.rng.next() < 0.5 ? 'row' : 'column';
             const dir = this.rng.next() < 0.5 ? 1 : -1;
             const line = axis === 'row' ? p.cellY : p.cellX;
-            this.snake = new Snake(axis, line, dir, this.world.grid.width, p.cellY);
+            const speed = SNAKE_SPEED + (SNAKE_SPEED_MAX - SNAKE_SPEED) * this.speedProgress(this.snakesSeen);
+            this.snakesSeen++;
+            this.snake = new Snake(axis, line, dir, this.world.grid.width, p.cellY, speed);
             this.events.push({ type: 'snakeWarn', axis, line, dir });
             return;
         }
@@ -340,6 +353,14 @@ export class GameSession {
         }
     }
 
+    /**
+     * 0..1 how fast the next snake is: the level's place in the list, or in endless
+     * how many of that kind have already appeared (`seen`).
+     */
+    speedProgress(seen: number): number {
+        return this.mode === 'endless' ? Math.min(1, seen / ENDLESS_SPEEDUP_APPEARANCES) : this.progress;
+    }
+
     /** Random wait before the next black chaser. */
     private nextChaserDelay(): number {
         return 10 + this.rng.next() * 25;
@@ -353,7 +374,8 @@ export class GameSession {
             this.chaserTimer -= dt;
             // Wait until the trail is long enough for the snake to start well behind the player.
             if (this.chaserTimer > 0 || this.trail.last - this.trail.first < CHASER_START_GAP / TRAIL_STEP) return;
-            this.chaser = new Chaser(this.trail);
+            this.chaser = new Chaser(this.trail, CHASER_SPEED + (CHASER_SPEED_MAX - CHASER_SPEED) * this.speedProgress(this.chasersSeen));
+            this.chasersSeen++;
             this.events.push({ type: 'chaserStart' });
             return;
         }

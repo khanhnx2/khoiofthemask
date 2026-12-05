@@ -14,6 +14,7 @@ Game arcade dọc cho điện thoại, làm bằng **Cocos Creator 3.8**. Bạn 
 - Tránh **gai**, **dơi**, **tên** từ ống phóng và **Bóng Tối** dâng từ dưới lên.
 - **Rắn khổng lồ**: màn hình nháy đỏ, có còi báo, và hàng ngang hoặc cột dọc bạn đang đứng được tô đỏ kèm mũi tên chỉ hướng rắn chạy. Khoảng 1,6 giây sau, rắn lao qua hết hàng hoặc cột đó (trái sang phải, phải sang trái, trên xuống hoặc dưới lên), xuyên qua cả tường. Hãy rời khỏi hàng hoặc cột đó trước khi rắn tới. Rắn có thể xuất hiện ở mọi màn (màn sau xuất hiện dày hơn) và trong chế độ Vô Tận từ độ cao 12.
 - **Rắn đen**: xuất hiện ngẫu nhiên phía sau bạn rồi bò theo đúng đường bạn đã đi, trong 20 giây thì biến mất (thanh trạng thái đếm ngược "RẮN ĐEN …s"). Nó chậm hơn người đang lướt nhưng nhanh hơn người đứng yên, nên hãy tiếp tục di chuyển. Khiên đỡ được một lần và đẩy nó lùi lại, Băng giá làm nó đứng im. Có ở mọi màn và trong chế độ Vô Tận từ độ cao 20.
+- **Tốc độ rắn**: cả hai loại rắn chạy nhanh dần theo màn (rắn khổng lồ từ 15 lên 24 ô/giây, rắn đen từ 3,5 lên 6 ô/giây ở màn 100). Trong chế độ Vô Tận, mỗi loại nhanh dần theo số lần nó đã xuất hiện và đạt tốc độ tối đa từ lần thứ 13.
 - Vật phẩm hỗ trợ:
   - **Khiên**: đỡ một đòn, sau đó bất tử 1,5 giây.
   - **Nam châm**: hút đom đóm và xu xung quanh trong 10 giây.
@@ -23,7 +24,7 @@ Game arcade dọc cho điện thoại, làm bằng **Cocos Creator 3.8**. Bạn 
 
 | Chế độ | Mô tả |
 |---|---|
-| Chơi theo màn | 100 màn, chia trang 20 màn. Qua màn để mở màn tiếp theo, mỗi màn có 3 sao. Màn 1–8 làm tay; màn 9–100 được sinh tự động, càng về sau hang càng cao, càng nhiều dơi, tên, Bóng Tối và rắn. |
+| Chơi theo màn | 100 màn, chia trang 20 màn. Qua màn để mở màn tiếp theo, mỗi màn có 3 sao. Màn 1–8 làm tay; màn 9–100 được sinh tự động, càng về sau hang càng cao, càng nhiều dơi, tên, Bóng Tối và rắn, rắn cũng chạy nhanh hơn. |
 | Vô tận | Hang sinh ngẫu nhiên, càng lên cao càng nhiều dơi và tên. Bóng Tối tăng tốc dần. |
 | Đèn Lồng | Cửa hàng 5 màu đèn, mua bằng xu. |
 

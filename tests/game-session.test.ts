@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { GameSession } from '../assets/scripts/logic/game-session';
+import { ENDLESS_SPEEDUP_APPEARANCES, GameSession } from '../assets/scripts/logic/game-session';
 import { computeSlide } from '../assets/scripts/logic/grid';
 import { parseLevel } from '../assets/scripts/logic/level-parser';
 import { EndlessGenerator } from '../assets/scripts/logic/endless-generator';
@@ -213,4 +213,30 @@ test('the black chaser never catches a player who keeps moving, and vanishes aft
     }
     chaser.update(1 / 60, trail);
     assert.ok(chaser.done);
+});
+
+test('snakes get faster in later levels', () => {
+    const rows = ['#############', '#P          #', '#############'];
+    const first = (progress: number, opts: object, pick: (s: GameSession) => number) => {
+        const s = new GameSession(parseLevel({ name: 't', rows }), { mode: 'level', darknessSpeed: 0, seed: 2, progress, ...opts });
+        s.move(Dir.Right);
+        for (let t = 0; t < 60 && !s.isOver; t += 1 / 60) {
+            s.update(1 / 60);
+            if (pick(s)) return pick(s);
+        }
+        return 0;
+    };
+    const snakes = [0, 0.5, 1].map((p) => first(p, { snakeEvery: 1, noChaser: true }, (s) => s.snake?.speed ?? 0));
+    const chasers = [0, 0.5, 1].map((p) => first(p, {}, (s) => s.chaser?.speed ?? 0));
+    assert.ok(snakes[0] > 0 && snakes[0] < snakes[1] && snakes[1] < snakes[2], String(snakes));
+    assert.ok(chasers[0] > 0 && chasers[0] < chasers[1] && chasers[1] < chasers[2], String(chasers));
+});
+
+test('endless snakes get faster with each appearance', () => {
+    const gen = new EndlessGenerator(9);
+    const s = new GameSession(gen.world, { mode: 'endless', darknessSpeed: 0, generator: gen, seed: 1 });
+    assert.equal(s.speedProgress(0), 0);
+    assert.ok(s.speedProgress(3) < s.speedProgress(6));
+    assert.equal(s.speedProgress(ENDLESS_SPEEDUP_APPEARANCES), 1);
+    assert.equal(s.speedProgress(ENDLESS_SPEEDUP_APPEARANCES + 5), 1);
 });
