@@ -278,17 +278,35 @@ export function tween(target: any): Tween {
 
 export const ResolutionPolicy = { FIXED_WIDTH: 4, FIXED_HEIGHT: 3, SHOW_ALL: 2 };
 
+/** CSS size of the game area (the stage element inside the phone's safe area). */
+function frameCss(): { w: number; h: number } {
+    const el = runtime.stage;
+    const w = el?.clientWidth || window.innerWidth;
+    const h = el?.clientHeight || window.innerHeight;
+    return { w: Math.max(1, w), h: Math.max(1, h) };
+}
+
 export const view = {
-    getFrameSize: () => new Size(window.innerWidth, window.innerHeight),
+    getFrameSize: () => { const f = frameCss(); return new Size(f.w, f.h); },
     getVisibleSize: () => new Size(runtime.visibleW, runtime.visibleH),
     setDesignResolutionSize(w: number, h: number, policy: number): void {
-        const fw = window.innerWidth;
-        const fh = window.innerHeight;
-        runtime.scale = policy === ResolutionPolicy.FIXED_HEIGHT ? fh / h : fw / w;
-        runtime.visibleW = fw / runtime.scale;
-        runtime.visibleH = fh / runtime.scale;
+        const f = frameCss();
+        const scale = policy === ResolutionPolicy.FIXED_HEIGHT ? f.h / h : f.w / w;
+        runtime.visibleW = f.w / scale;
+        runtime.visibleH = f.h / scale;
+        fitScale();
     },
 };
+
+/**
+ * The game lays itself out once for its visible size. When the window changes later
+ * (rotation, iOS toolbars, the standalone app settling its height), keep that layout and
+ * scale it to fit inside the frame, so nothing ever spills off screen.
+ */
+function fitScale(): void {
+    const f = frameCss();
+    runtime.scale = Math.min(f.w / runtime.visibleW, f.h / runtime.visibleH);
+}
 
 export const sys = { localStorage: window.localStorage };
 
@@ -352,6 +370,7 @@ export const director = {
 const runtime = {
     scene: null as Scene | null,
     canvasNode: null as Node | null,
+    stage: null as HTMLElement | null,
     scale: 1,
     visibleW: 720,
     visibleH: 1280,
@@ -368,15 +387,18 @@ const runtime = {
 /** Start the preview: build a scene with an empty Canvas, like a fresh Cocos 2D scene. */
 export function bootPreview(canvasEl: HTMLCanvasElement): void {
     const ctx = canvasEl.getContext('2d')!;
+    runtime.stage = canvasEl.parentElement;
     const resize = () => {
         const dpr = window.devicePixelRatio || 1;
-        canvasEl.width = window.innerWidth * dpr;
-        canvasEl.height = window.innerHeight * dpr;
-        canvasEl.style.width = `${window.innerWidth}px`;
-        canvasEl.style.height = `${window.innerHeight}px`;
+        const f = frameCss();
+        canvasEl.width = Math.round(f.w * dpr);
+        canvasEl.height = Math.round(f.h * dpr);
+        fitScale();
     };
     resize();
     window.addEventListener('resize', resize);
+    window.addEventListener('orientationchange', () => setTimeout(resize, 300));
+    window.visualViewport?.addEventListener('resize', resize);
     view.setDesignResolutionSize(720, 1280, ResolutionPolicy.FIXED_WIDTH);
 
     const scene = new Scene('main');
@@ -483,11 +505,17 @@ function wrap(ctx: CanvasRenderingContext2D, text: string, width: number): strin
 
 function setupPointer(el: HTMLCanvasElement): void {
     let captured: Node | null = null;
-    const ui = (e: PointerEvent) => new Vec2(e.clientX / runtime.scale, (window.innerHeight - e.clientY) / runtime.scale);
+    // UI coordinates: origin at the bottom-left of the visible area, y up (like Cocos).
+    const ui = (e: PointerEvent) => {
+        const r = el.getBoundingClientRect();
+        const cx = (e.clientX - r.left - r.width / 2) / runtime.scale;
+        const cy = (r.top + r.height / 2 - e.clientY) / runtime.scale;
+        return new Vec2(cx + runtime.visibleW / 2, cy + runtime.visibleH / 2);
+    };
     const hit = (p: Vec2): Node | null => {
-        // Same origin as render(): the center of the current window.
-        const cx = p.x - window.innerWidth / runtime.scale / 2;
-        const cy = p.y - window.innerHeight / runtime.scale / 2;
+        // Same origin as render(): the center of the canvas.
+        const cx = p.x - runtime.visibleW / 2;
+        const cy = p.y - runtime.visibleH / 2;
         const ordered: Node[] = [];
         runtime.scene?.walk((n) => ordered.push(n));
         for (let i = ordered.length - 1; i >= 0; i--) {
@@ -539,8 +567,8 @@ function ctxAudio(): AudioContext {
         audioCtx = new AudioContext();
         // Browsers start audio suspended until the first user gesture.
         const resume = () => { void audioCtx?.resume(); };
-        window.addEventListener('pointerdown', resume);
-        window.addEventListener('keydown', resume);
+        // iOS only unlocks audio on touchend/click, so listen to the end of a touch too.
+        for (const type of ['pointerdown', 'pointerup', 'touchend', 'keydown']) window.addEventListener(type, resume);
     }
     return audioCtx;
 }
