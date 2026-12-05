@@ -7,6 +7,16 @@ function memoryStorage(): KeyValueStorage {
     return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => { m.set(k, v); } };
 }
 
+test('the chosen hero is saved, and unknown ids are ignored', () => {
+    const store = memoryStorage();
+    const a = new SaveData(store);
+    assert.equal(a.hero.name, 'Khôi');
+    a.selectHero('nguyen');
+    assert.equal(new SaveData(store).hero.name, 'Nguyên');
+    a.selectHero('nobody' as never);
+    assert.equal(new SaveData(store).hero.id, 'nguyen');
+});
+
 test('progress survives a reload', () => {
     const store = memoryStorage();
     const a = new SaveData(store);

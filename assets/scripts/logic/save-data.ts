@@ -21,6 +21,17 @@ export const SKINS: readonly LanternSkin[] = [
     { id: 'wisp', name: 'Ma Trơi', price: 600, body: '#4fb3ff', glow: '#e3f6ff' },
 ];
 
+/** Playable characters: Khôi is a boy, Nguyên is a girl. Both play the same; only the look differs. */
+export interface Hero {
+    id: 'khoi' | 'nguyen';
+    name: string;
+}
+
+export const HEROES: readonly Hero[] = [
+    { id: 'khoi', name: 'Khôi' },
+    { id: 'nguyen', name: 'Nguyên' },
+];
+
 interface SaveShape {
     coins: number;
     bestScore: number;
@@ -32,12 +43,13 @@ interface SaveShape {
     ownedSkins: string[];
     skin: string;
     sound: boolean;
+    hero: Hero['id'];
 }
 
 const KEY = 'khoi-lantern-save-v1';
 
 function defaults(): SaveShape {
-    return { coins: 0, bestScore: 0, bestHeight: 0, levelStars: [], unlocked: 0, ownedSkins: ['red'], skin: 'red', sound: true };
+    return { coins: 0, bestScore: 0, bestHeight: 0, levelStars: [], unlocked: 0, ownedSkins: ['red'], skin: 'red', sound: true, hero: 'khoi' };
 }
 
 export class SaveData {
@@ -64,6 +76,16 @@ export class SaveData {
 
     setSound(on: boolean): void {
         this.data.sound = on;
+        this.flush();
+    }
+
+    get hero(): Hero {
+        return HEROES.find((h) => h.id === this.data.hero) ?? HEROES[0];
+    }
+
+    selectHero(id: Hero['id']): void {
+        if (!HEROES.some((h) => h.id === id)) return;
+        this.data.hero = id;
         this.flush();
     }
 

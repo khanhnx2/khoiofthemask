@@ -5,7 +5,7 @@ import { LevelDef } from './level-parser';
 export const LEVELS: readonly LevelDef[] = [
     {
         name: 'Lối Vào Hang',
-        hint: 'Vuốt để lướt. Khôi chỉ dừng khi chạm tường!',
+        hint: 'Vuốt để lướt. Đèn lồng chỉ dừng khi chạm tường!',
         rows: [
             '###########',
             '#.......E##',

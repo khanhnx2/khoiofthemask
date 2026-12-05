@@ -107,24 +107,3 @@ export function starText(count: number, total = 3): string {
     for (let i = 0; i < total; i++) s += i < count ? '★' : '☆';
     return s;
 }
-
-/** Simple lantern icon used on the menu and in the shop. */
-export function drawLantern(g: Graphics, x: number, y: number, scale: number, body: Color, glow: Color): void {
-    g.fillColor = new Color(glow.r, glow.g, glow.b, 60);
-    g.circle(x, y, 60 * scale);
-    g.fill();
-    g.fillColor = PALETTE.eye;
-    g.roundRect(x - 14 * scale, y + 20 * scale, 28 * scale, 10 * scale, 4 * scale);
-    g.roundRect(x - 14 * scale, y - 30 * scale, 28 * scale, 10 * scale, 4 * scale);
-    g.fill();
-    g.fillColor = body;
-    g.roundRect(x - 22 * scale, y - 24 * scale, 44 * scale, 48 * scale, 14 * scale);
-    g.fill();
-    g.fillColor = new Color(glow.r, glow.g, glow.b, 210);
-    g.roundRect(x - 8 * scale, y - 20 * scale, 16 * scale, 40 * scale, 7 * scale);
-    g.fill();
-    g.fillColor = PALETTE.eye;
-    g.roundRect(x - 14 * scale, y - 3 * scale, 7 * scale, 11 * scale, 3 * scale);
-    g.roundRect(x + 7 * scale, y - 3 * scale, 7 * scale, 11 * scale, 3 * scale);
-    g.fill();
-}

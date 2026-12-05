@@ -2,6 +2,10 @@
 
 Game arcade dọc cho điện thoại, làm bằng **Cocos Creator 3.8**. Bạn điều khiển Khôi, một chú đèn lồng nhỏ, lướt trong hang động. Khôi chỉ dừng lại khi chạm tường.
 
+## Nhân vật
+
+Ở menu, chạm vào thẻ để chọn **Khôi** (bạn nam, đèn lồng vuông, lông mày rậm) hoặc **Nguyên** (bạn nữ, đèn lồng tròn, có nơ hồng, lông mi và má hồng). Hai nhân vật chơi giống nhau, chỉ khác hình dáng. Lựa chọn được lưu lại, và màu đèn mua trong cửa hàng dùng chung cho cả hai.
+
 ## Cách chơi
 
 - **Vuốt** (hoặc phím mũi tên / WASD): Khôi lướt thẳng theo hướng đó cho tới khi đụng tường.
@@ -94,6 +98,7 @@ assets/scripts/
     swipe-input.ts      Vuốt và bàn phím
     sound.ts            Nhạc nền và hiệu ứng âm thanh (AudioSource)
     ui-kit.ts           Tạo nút, chữ, lớp phủ bằng code
+    hero-art.ts         Vẽ nhân vật Khôi và Nguyên
     palette.ts          Bảng màu
 tests/                  Test Node cho phần logic
 ```

@@ -7,13 +7,14 @@ import { EndlessGenerator } from './logic/endless-generator';
 import { DeathCause, GameSession, SessionEvent } from './logic/game-session';
 import { parseLevel } from './logic/level-parser';
 import { LEVELS } from './logic/levels';
-import { SKINS, SaveData } from './logic/save-data';
+import { HEROES, SKINS, SaveData } from './logic/save-data';
 import { Dir, Item } from './logic/types';
+import { drawHero } from './view/hero-art';
 import { PALETTE, hex, withAlpha } from './view/palette';
 import { Sound } from './view/sound';
 import { SwipeInput } from './view/swipe-input';
 import {
-    drawLantern, makeButton, makeLabel, makeNode, makeOverlay, setButtonClickHook, starText,
+    makeButton, makeLabel, makeNode, makeOverlay, setButtonClickHook, starText,
 } from './view/ui-kit';
 import { TILE, WorldView } from './view/world-view';
 
@@ -25,12 +26,12 @@ const ENDLESS_DARKNESS_SPEED = 0.8;
 /** Pause between the end of a run and the result panel, so the death or win effect can play. */
 const RESULT_DELAY = 0.9;
 
-const DEATH_TEXT: Record<DeathCause, string> = {
-    spike: 'Khôi chạm phải gai!',
-    bat: 'Khôi bị dơi tông trúng!',
-    dart: 'Khôi trúng phải tên!',
-    darkness: 'Bóng Tối đã nuốt chửng Khôi!',
-    snake: 'Khôi bị rắn khổng lồ cuốn đi!',
+const DEATH_TEXT: Record<DeathCause, (name: string) => string> = {
+    spike: (n) => `${n} chạm phải gai!`,
+    bat: (n) => `${n} bị dơi tông trúng!`,
+    dart: (n) => `${n} trúng phải tên!`,
+    darkness: (n) => `Bóng Tối đã nuốt chửng ${n}!`,
+    snake: (n) => `${n} bị rắn khổng lồ cuốn đi!`,
 };
 
 interface Hud {
@@ -167,7 +168,7 @@ export class GameRoot extends Component {
     private beginSession(session: GameSession): void {
         this.endSession();
         this.session = session;
-        this.worldView = new WorldView(this.gameLayer, session, this.save.skin, this.width, this.height);
+        this.worldView = new WorldView(this.gameLayer, session, this.save.hero, this.save.skin, this.width, this.height);
         this.paused = false;
         this.endTimer = null;
         this.buildHud();
@@ -304,12 +305,25 @@ export class GameRoot extends Component {
         this.endSession();
         const root = this.screen('Menu');
         const h = this.height;
-        const art = makeNode('Art', root).addComponent(Graphics);
         const skin = this.save.skin;
-        drawLantern(art, 0, h / 2 - 330, 2.6, hex(skin.body), hex(skin.glow));
+        makeLabel(root, 'LƯỚT HANG ĐÈN LỒNG', 0, h / 2 - 150, { size: 44, bold: true, color: PALETTE.wallEdge });
+        makeLabel(root, 'Chọn nhân vật', 0, h / 2 - 205, { size: 28, color: PALETTE.textDim });
 
-        makeLabel(root, 'KHÔI', 0, h / 2 - 520, { size: 120, bold: true, color: PALETTE.text });
-        makeLabel(root, 'LƯỚT HANG ĐÈN LỒNG', 0, h / 2 - 610, { size: 34, bold: true, color: PALETTE.wallEdge });
+        // Character picker: tap a card to play as Khôi (boy) or Nguyên (girl).
+        HEROES.forEach((hero, i) => {
+            const chosen = this.save.hero.id === hero.id;
+            const color = chosen ? (hero.id === 'nguyen' ? PALETTE.heroGirl : PALETTE.heroBoy) : PALETTE.button;
+            const card = makeButton(root, '', (i === 0 ? -1 : 1) * 150, h / 2 - 400, 260, 300, () => {
+                if (chosen) return;
+                this.save.selectHero(hero.id);
+                this.showMenu();
+            }, { color });
+            const art = makeNode('Hero', card).addComponent(Graphics);
+            drawHero(art, hero, 0, 30, 2, hex(skin.body), hex(skin.glow), { glow: chosen ? 1 : 0.35 });
+            makeLabel(card, hero.name.toUpperCase(), 0, -105, {
+                size: 40, bold: true, color: chosen ? PALETTE.text : PALETTE.textDim,
+            });
+        });
 
         const y0 = -100;
         makeButton(root, 'CHƠI THEO MÀN', 0, y0, 440, 100, () => this.showLevelSelect(), { color: PALETTE.buttonAccent });
@@ -361,7 +375,7 @@ export class GameRoot extends Component {
         SKINS.forEach((skin, i) => {
             const y = h / 2 - 340 - i * rowH;
             const icon = makeNode('Icon', root).addComponent(Graphics);
-            drawLantern(icon, -half + 110, y, 1.1, hex(skin.body), hex(skin.glow));
+            drawHero(icon, this.save.hero, -half + 110, y, 1.1, hex(skin.body), hex(skin.glow));
             makeLabel(root, skin.name, -half + 290, y, { size: 34, bold: true });
             const owned = this.save.owns(skin.id);
             const equipped = this.save.skinId === skin.id;
@@ -427,7 +441,7 @@ export class GameRoot extends Component {
 
     private showLevelLose(s: GameSession): void {
         const root = this.resultPanel('THẤT BẠI', PALETTE.spike);
-        makeLabel(root, DEATH_TEXT[this.deathCause], 0, 190, { size: 34, width: this.panelWidth - 160 });
+        makeLabel(root, DEATH_TEXT[this.deathCause](this.save.hero.name), 0, 190, { size: 34, width: this.panelWidth - 160 });
         makeLabel(root, `Sao: ${starText(s.stars)}     Xu: +${s.coins}`, 0, 90, { size: 30, color: PALETTE.textDim });
         makeButton(root, 'THỬ LẠI', 0, -60, 400, 100, () => this.startLevel(this.levelIndex), { color: PALETTE.buttonAccent });
         makeButton(root, 'CHỌN MÀN', 0, -185, 400, 100, () => { this.endSession(); this.showLevelSelect(); });
@@ -436,7 +450,7 @@ export class GameRoot extends Component {
 
     private showEndlessResult(s: GameSession, isBest: boolean): void {
         const root = this.resultPanel('KẾT THÚC', PALETTE.darknessEdge);
-        makeLabel(root, DEATH_TEXT[this.deathCause], 0, 230, { size: 30, width: this.panelWidth - 160 });
+        makeLabel(root, DEATH_TEXT[this.deathCause](this.save.hero.name), 0, 230, { size: 30, width: this.panelWidth - 160 });
         makeLabel(root, `${s.score}`, 0, 130, { size: 96, bold: true, color: PALETTE.firefly });
         makeLabel(root, `Độ cao: ${s.height} m     Xu: +${s.coins}`, 0, 40, { size: 30, color: PALETTE.textDim });
         makeLabel(root, isBest ? 'KỶ LỤC MỚI!' : `Kỷ lục: ${this.save.bestScore}`, 0, -20,

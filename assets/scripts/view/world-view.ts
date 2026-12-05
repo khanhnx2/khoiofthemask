@@ -1,7 +1,8 @@
 import { Color, Graphics, Node } from 'cc';
 import { GameSession, SessionEvent } from '../logic/game-session';
 import { DIR_VEC, Dir, Item, Tile, dartTileDir } from '../logic/types';
-import { LanternSkin } from '../logic/save-data';
+import { Hero, LanternSkin } from '../logic/save-data';
+import { drawHero } from './hero-art';
 import { SNAKE_LENGTH } from '../logic/snake';
 import { PALETTE, hex, withAlpha } from './palette';
 import { makeNode } from './ui-kit';
@@ -37,14 +38,16 @@ export class WorldView {
     private readonly alert: Graphics;
     private readonly bodyColor: Color;
     private readonly glowColor: Color;
+    private readonly hero: Hero;
     private particles: Particle[] = [];
     private camY: number;
     private time = 0;
     private squash = 0;
     private shake = 0;
 
-    constructor(parent: Node, session: GameSession, skin: LanternSkin, screenW: number, screenH: number) {
+    constructor(parent: Node, session: GameSession, hero: Hero, skin: LanternSkin, screenW: number, screenH: number) {
         this.session = session;
+        this.hero = hero;
         this.screenW = screenW;
         this.screenH = screenH;
         this.bodyColor = hex(skin.body);
@@ -434,34 +437,12 @@ export class WorldView {
             g.stroke();
         }
 
-        const flicker = 0.85 + 0.15 * Math.sin(this.time * 9);
-        g.fillColor = withAlpha(this.glowColor, 45 * flicker);
-        g.circle(x, y, 52);
-        g.fill();
-        g.fillColor = withAlpha(this.glowColor, 70 * flicker);
-        g.circle(x, y, 36);
-        g.fill();
-
-        const bw = 42 * sx;
-        const bh = 46 * sy;
-        g.fillColor = PALETTE.eye;
-        g.roundRect(x - bw * 0.32, y + bh / 2 - 4, bw * 0.64, 10, 4); // top cap
-        g.roundRect(x - bw * 0.32, y - bh / 2 - 6, bw * 0.64, 10, 4); // bottom cap
-        g.fill();
-        g.fillColor = this.bodyColor;
-        g.roundRect(x - bw / 2, y - bh / 2, bw, bh, 14);
-        g.fill();
-        g.fillColor = withAlpha(this.glowColor, 200);
-        g.roundRect(x - bw * 0.18, y - bh / 2 + 4, bw * 0.36, bh - 8, 8); // glowing rib
-        g.fill();
-
-        // Eyes look where Khôi is heading.
+        // Eyes look where the hero is heading.
         const v = DIR_VEC[p.dir];
-        const look = p.sliding ? 4 : 2;
-        g.fillColor = PALETTE.eye;
-        g.roundRect(x - 12 + v.x * look - 3, y + 2 + v.y * look - 5, 7, 11, 3);
-        g.roundRect(x + 12 + v.x * look - 4, y + 2 + v.y * look - 5, 7, 11, 3);
-        g.fill();
+        const look = p.sliding ? 1.3 : 0.7;
+        drawHero(g, this.hero, x, y, 1, this.bodyColor, this.glowColor, {
+            sx, sy, lookX: v.x * look, lookY: v.y * look, glow: 0.85 + 0.15 * Math.sin(this.time * 9),
+        });
 
         if (s.shield) {
             g.lineWidth = 4;
