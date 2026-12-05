@@ -1,7 +1,7 @@
 import { EndlessGenerator } from './endless-generator';
 import { computeSlide } from './grid';
 import { Rng } from './rng';
-import { Snake } from './snake';
+import { Snake, SnakeAxis } from './snake';
 import { DIR_VEC, Dir, Item, POWER_UP_DURATION, Point, Tile } from './types';
 import { World } from './world';
 
@@ -15,8 +15,8 @@ export type SessionEvent =
     | { type: 'slideEnd'; dir: Dir; x: number; y: number }
     | { type: 'shieldBreak'; x: number; y: number }
     | { type: 'death'; cause: DeathCause; x: number; y: number }
-    | { type: 'snakeWarn'; y: number; dir: 1 | -1 }
-    | { type: 'snakeRun'; y: number; dir: 1 | -1 }
+    | { type: 'snakeWarn'; axis: SnakeAxis; line: number; dir: 1 | -1 }
+    | { type: 'snakeRun'; axis: SnakeAxis; line: number; dir: 1 | -1 }
     | { type: 'win' };
 
 /** Tiles per second while sliding. */
@@ -301,14 +301,17 @@ export class GameSession {
             if (!this.snakesActive) return;
             this.snakeTimer -= dt;
             if (this.snakeTimer > 0) return;
-            // Target the row the player is on right now; they have the warning time to leave it.
+            // Aim at the player's current row or column, from one of the four sides.
+            // They have the warning time to leave that lane.
+            const axis: SnakeAxis = this.rng.next() < 0.5 ? 'row' : 'column';
             const dir = this.rng.next() < 0.5 ? 1 : -1;
-            this.snake = new Snake(p.cellY, dir, this.world.grid.width);
-            this.events.push({ type: 'snakeWarn', y: this.snake.y, dir });
+            const line = axis === 'row' ? p.cellY : p.cellX;
+            this.snake = new Snake(axis, line, dir, this.world.grid.width, p.cellY);
+            this.events.push({ type: 'snakeWarn', axis, line, dir });
             return;
         }
         const snake = this.snake;
-        if (snake.update(dt)) this.events.push({ type: 'snakeRun', y: snake.y, dir: snake.dir });
+        if (snake.update(dt)) this.events.push({ type: 'snakeRun', axis: snake.axis, line: snake.line, dir: snake.dir });
         if (snake.touches(p.x, p.y, HIT_RADIUS)) {
             this.hit('snake');
             if (this.isOver) return;

@@ -116,37 +116,56 @@ test('endless sessions keep generating ahead of the player', () => {
     assert.equal(s.world.countItems(Item.Star), 0);
 });
 
-test('a snake warns first, then runs across the row through the walls', () => {
-    const rows = ['#######', '#  #  #', '#P # ##', '#######'];
-    const s = new GameSession(parseLevel({ name: 't', rows }), { mode: 'level', darknessSpeed: 0, snakeEvery: 1, seed: 3 });
-    s.move(Dir.Up); // starts the run, then the player just waits in place
-    run(s, 0.5);
-    const y = s.player.cellY;
-    run(s, 10);
-    const warn = s.events.find((e) => e.type === 'snakeWarn');
-    assert.ok(warn && warn.type === 'snakeWarn');
-    assert.equal(warn.y, y);
-    assert.equal(s.state, 'dead');
-    const death = s.events.find((e) => e.type === 'death');
-    assert.ok(death && death.type === 'death' && death.cause === 'snake');
-    const runAt = s.events.findIndex((e) => e.type === 'snakeRun');
-    assert.ok(runAt > s.events.indexOf(warn), 'the warning comes before the run');
+test('a snake warns first, then runs along the player\'s row or column through the walls', () => {
+    for (const seed of [1, 2, 3, 4, 5, 6]) {
+        const rows = ['#######', '#  #  #', '#P # ##', '#######'];
+        const s = new GameSession(parseLevel({ name: 't', rows }), { mode: 'level', darknessSpeed: 0, snakeEvery: 1, seed });
+        s.move(Dir.Up); // starts the run, then the player just waits in place
+        run(s, 0.5);
+        const { cellX, cellY } = s.player;
+        run(s, 10);
+        const warn = s.events.find((e) => e.type === 'snakeWarn');
+        assert.ok(warn && warn.type === 'snakeWarn');
+        assert.equal(warn.line, warn.axis === 'row' ? cellY : cellX);
+        const death = s.events.find((e) => e.type === 'death');
+        assert.ok(death && death.type === 'death' && death.cause === 'snake', `seed ${seed}: the waiting player is hit`);
+        const runAt = s.events.findIndex((e) => e.type === 'snakeRun');
+        assert.ok(runAt > s.events.indexOf(warn), 'the warning comes before the run');
+    }
 });
 
-test('leaving the row during the warning dodges the snake', () => {
+test('snakes come from all four sides', () => {
+    const seen = new Set<string>();
+    for (let seed = 1; seed <= 40; seed++) {
+        const s = new GameSession(parseLevel({ name: 't', rows: ['#####', '#P  #', '#####'] }),
+            { mode: 'level', darknessSpeed: 0, snakeEvery: 1, seed });
+        s.move(Dir.Right);
+        run(s, 5);
+        const warn = s.events.find((e) => e.type === 'snakeWarn');
+        if (warn && warn.type === 'snakeWarn') seen.add(`${warn.axis}${warn.dir}`);
+    }
+    assert.deepEqual([...seen].sort(), ['column-1', 'column1', 'row-1', 'row1']);
+});
+
+test('leaving the lane during the warning dodges the snake', () => {
     const rows = ['#####', '#   #', '#   #', '#P  #', '#####'];
     const s = new GameSession(parseLevel({ name: 't', rows }), { mode: 'level', darknessSpeed: 0, snakeEvery: 1, seed: 5 });
     s.move(Dir.Right);
-    let dodged = false;
-    for (let t = 0; t < 12; t += 1 / 60) {
+    let dodged = 0;
+    for (let t = 0; t < 30; t += 1 / 60) {
         s.update(1 / 60);
         const snake = s.snake;
-        if (snake && snake.phase === 'warn' && snake.y === s.player.cellY && !s.player.sliding) {
-            s.move(s.player.cellY === 1 ? Dir.Up : Dir.Down);
-            dodged = true;
+        const p = s.player;
+        if (!snake || snake.phase !== 'warn' || p.sliding) continue;
+        if (snake.axis === 'row' && snake.line === p.cellY) {
+            s.move(p.cellY === 1 ? Dir.Up : Dir.Down);
+            dodged++;
+        } else if (snake.axis === 'column' && snake.line === p.cellX) {
+            s.move(p.cellX === 1 ? Dir.Right : Dir.Left);
+            dodged++;
         }
     }
-    assert.ok(dodged, 'at least one snake came');
+    assert.ok(dodged >= 2, 'several snakes came');
     assert.equal(s.state, 'playing');
 });
 
