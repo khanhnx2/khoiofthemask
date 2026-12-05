@@ -8,7 +8,8 @@
     "scripts": {
         "test": "tsc -p tests/tsconfig.json && node --test \".test-build/tests/*.test.js\"",
         "preview:build": "node tools/web-preview/prepare-www.js && esbuild tools/web-preview/main.ts --bundle --target=es2017 --tsconfig=tools/web-preview/tsconfig.json --alias:cc=./tools/web-preview/cc --outfile=tools/web-preview/www/game.js",
-        "preview": "npm run preview:build -- --servedir=tools/web-preview/www --serve=8723"
+        "preview": "npm run preview:build -- --servedir=tools/web-preview/www --serve=8723",
+        "levels:generate": "esbuild tools/levels/generate-levels.ts --bundle --platform=node --outfile=.test-build/generate-levels.js && node .test-build/generate-levels.js"
     },
     "devDependencies": {
         "@types/node": "^22.10.0",

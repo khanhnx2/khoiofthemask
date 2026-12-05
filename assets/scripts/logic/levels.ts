@@ -1,8 +1,10 @@
 import { LevelDef } from './level-parser';
+import { GENERATED_LEVELS } from './levels-generated';
 
 // Hand-made levels. Every level is checked by tests/levels.test.ts:
 // the exit and all three stars must be reachable without touching a spike.
-export const LEVELS: readonly LevelDef[] = [
+/** The first 8 levels are hand-made; levels 9-100 come from tools/levels/generate-levels.ts. */
+const HAND_LEVELS: readonly LevelDef[] = [
     {
         name: 'Lối Vào Hang',
         hint: 'Vuốt để lướt. Đèn lồng chỉ dừng khi chạm tường!',
@@ -153,7 +155,7 @@ export const LEVELS: readonly LevelDef[] = [
     },
     {
         name: 'Đỉnh Hang',
-        hint: 'Màn cuối. Mọi thứ cùng lúc!',
+        hint: 'Mọi thứ cùng lúc!',
         darkness: 0.7,
         snakes: 9,
         rows: [
@@ -178,3 +180,5 @@ export const LEVELS: readonly LevelDef[] = [
         ],
     },
 ];
+
+export const LEVELS: readonly LevelDef[] = [...HAND_LEVELS, ...GENERATED_LEVELS];

@@ -25,6 +25,7 @@ const DESIGN_H = 1280;
 const ENDLESS_DARKNESS_SPEED = 0.8;
 /** Pause between the end of a run and the result panel, so the death or win effect can play. */
 const RESULT_DELAY = 0.9;
+const LEVELS_PER_PAGE = 20;
 
 const DEATH_TEXT: Record<DeathCause, (name: string) => string> = {
     spike: (n) => `${n} chạm phải gai!`,
@@ -60,6 +61,8 @@ export class GameRoot extends Component {
     private worldView: WorldView | null = null;
     private hud: Hud | null = null;
     private levelIndex = 0;
+    /** Page shown in the level select (LEVELS_PER_PAGE levels per page). */
+    private levelPage: number | null = null;
     private paused = false;
     /** Seconds until the result panel; null while the run is still going. */
     private endTimer: number | null = null;
@@ -345,23 +348,34 @@ export class GameRoot extends Component {
         const total = LEVELS.reduce((n, _, i) => n + this.save.starsFor(i), 0);
         makeLabel(root, `${total} / ${LEVELS.length * 3} ★`, 0, h / 2 - 210, { size: 30, color: PALETTE.star });
 
-        const cols = 2;
-        const bw = 310;
-        const bh = 150;
-        const gap = 24;
-        const startY = h / 2 - 340;
-        LEVELS.forEach((def, i) => {
-            const col = i % cols;
-            const row = Math.floor(i / cols);
-            const x = (col - (cols - 1) / 2) * (bw + gap);
-            const y = startY - row * (bh + gap);
+        // 20 levels per page, opening on the page with the newest unlocked level.
+        const pages = Math.ceil(LEVELS.length / LEVELS_PER_PAGE);
+        const page = Math.max(0, Math.min(pages - 1,
+            this.levelPage ?? Math.floor(Math.min(this.save.unlocked, LEVELS.length - 1) / LEVELS_PER_PAGE)));
+        this.levelPage = page;
+        const cols = 4;
+        const bw = 150;
+        const bh = 130;
+        const gap = 20;
+        const startY = h / 2 - 320;
+        const first = page * LEVELS_PER_PAGE;
+        LEVELS.slice(first, first + LEVELS_PER_PAGE).forEach((def, j) => {
+            const i = first + j;
+            const x = (j % cols - (cols - 1) / 2) * (bw + gap);
+            const y = startY - Math.floor(j / cols) * (bh + gap);
             const locked = i > this.save.unlocked;
-            const text = locked ? `${i + 1}\nĐÃ KHÓA` : `${i + 1}. ${def.name}\n${starText(this.save.starsFor(i))}`;
+            const text = locked ? `${i + 1}\nKHÓA` : `${i + 1}\n${starText(this.save.starsFor(i))}`;
             makeButton(root, text, x, y, bw, bh, () => this.startLevel(i), {
-                disabled: locked, textSize: 28, color: def.darkness ? hex('#3b2a66') : PALETTE.button,
+                disabled: locked, textSize: 30, color: def.darkness ? hex('#3b2a66') : PALETTE.button,
             });
         });
-        makeButton(root, 'QUAY LẠI', 0, -h / 2 + 110, 300, 90, () => this.showMenu());
+        const pagerY = -h / 2 + 230;
+        const turn = (to: number) => { this.levelPage = to; this.showLevelSelect(); };
+        makeButton(root, '◀', -230, pagerY, 120, 90, () => turn(page - 1), { disabled: page === 0 });
+        makeLabel(root, `Màn ${first + 1}–${Math.min(LEVELS.length, first + LEVELS_PER_PAGE)}`, 0, pagerY,
+            { size: 32, bold: true });
+        makeButton(root, '▶', 230, pagerY, 120, 90, () => turn(page + 1), { disabled: page === pages - 1 });
+        makeButton(root, 'QUAY LẠI', 0, -h / 2 + 110, 300, 90, () => { this.levelPage = null; this.showMenu(); });
     }
 
     private showShop(): void {

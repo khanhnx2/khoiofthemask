@@ -1,4 +1,4 @@
-# Khôi: Lướt Hang Đèn Lồng
+# Khôi & Nguyên: Lướt Hang Đèn Lồng
 
 Game arcade dọc cho điện thoại, làm bằng **Cocos Creator 3.8**. Bạn điều khiển Khôi, một chú đèn lồng nhỏ, lướt trong hang động. Khôi chỉ dừng lại khi chạm tường.
 
@@ -22,7 +22,7 @@ Game arcade dọc cho điện thoại, làm bằng **Cocos Creator 3.8**. Bạn 
 
 | Chế độ | Mô tả |
 |---|---|
-| Chơi theo màn | 8 màn làm tay. Qua màn để mở màn tiếp theo, mỗi màn có 3 sao. |
+| Chơi theo màn | 100 màn, chia trang 20 màn. Qua màn để mở màn tiếp theo, mỗi màn có 3 sao. Màn 1–8 làm tay; màn 9–100 được sinh tự động, càng về sau hang càng cao, càng nhiều dơi, tên, Bóng Tối và rắn. |
 | Vô tận | Hang sinh ngẫu nhiên, càng lên cao càng nhiều dơi và tên. Bóng Tối tăng tốc dần. |
 | Đèn Lồng | Cửa hàng 5 màu đèn, mua bằng xu. |
 
@@ -89,7 +89,8 @@ assets/scripts/
     snake.ts            Rắn khổng lồ: báo động rồi lao qua một hàng hoặc một cột
     game-session.ts     Mô phỏng một lượt chơi (di chuyển, va chạm, power-up, Bóng Tối)
     level-parser.ts     Đọc màn chơi dạng chữ ASCII
-    levels.ts           8 màn chơi
+    levels.ts           8 màn làm tay, ghép với màn sinh tự động
+    levels-generated.ts Màn 9–100 (do tools/levels/generate-levels.ts tạo, không sửa tay)
     endless-generator.ts Sinh hang vô tận, luôn có đường đi lên
     solver.ts           BFS kiểm tra màn chơi qua được
     save-data.ts        Lưu tiến trình, danh sách đèn lồng
@@ -105,7 +106,15 @@ tests/                  Test Node cho phần logic
 
 ## Tự thiết kế màn mới
 
-Thêm một mục vào `assets/scripts/logic/levels.ts`. Mỗi màn rộng 11 ô và có đúng 3 sao.
+Thêm một mục vào danh sách màn làm tay trong `assets/scripts/logic/levels.ts`. Mỗi màn rộng 11 ô và có đúng 3 sao.
+
+Màn 9–100 được sinh bằng lệnh dưới đây. Muốn đổi độ khó, sửa hàm `plan()` trong [generate-levels.ts](../tools/levels/generate-levels.ts) rồi chạy lại:
+
+```bash
+npm run levels:generate
+```
+
+Lưu ý: sinh lại sẽ làm các màn 9–100 thay đổi, nhưng số sao người chơi đã đạt vẫn được giữ theo số thứ tự màn.
 
 | Ký tự | Nghĩa | Ký tự | Nghĩa |
 |---|---|---|---|
@@ -129,4 +138,4 @@ npm install
 npm test
 ```
 
-Bộ test kiểm tra luật lướt, va chạm, power-up, lưu dữ liệu, cả 8 màn (thắng được và lấy đủ 3 sao), và 40 hang vô tận cao 800 hàng (luôn có đường an toàn lên trên).
+Bộ test kiểm tra luật lướt, va chạm, power-up, lưu dữ liệu, cả 100 màn (thắng được và lấy đủ 3 sao), và 40 hang vô tận cao 800 hàng (luôn có đường an toàn lên trên).

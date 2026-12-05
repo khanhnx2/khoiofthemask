@@ -6,8 +6,20 @@ import { Bat, World } from './world';
 export const ENDLESS_WIDTH = 11;
 const MIN_X = 1;
 const MAX_X = ENDLESS_WIDTH - 2;
-/** Rows with no hazards at the start of a run. */
-const SAFE_ROWS = 16;
+
+/** Tuning knobs; the defaults are the endless mode. Generated levels pass their own. */
+export interface CaveOptions {
+    /** Rows with no hazards at the start. */
+    safeRows: number;
+    /** Fixed hazard difficulty 0..1; when missing it grows with height (endless). */
+    difficulty?: number;
+    /** Rows above which power-ups can appear. */
+    powerUpsFrom: number;
+    /** Rows above which dart traps can appear. */
+    dartsFrom: number;
+}
+
+const ENDLESS_OPTIONS: CaveOptions = { safeRows: 16, powerUpsFrom: 24, dartsFrom: 36 };
 
 interface Segment {
     dir: Dir;
@@ -30,8 +42,10 @@ export class EndlessGenerator {
     private cx: number;
     private cy: number;
     private lastDir: Dir | null = null;
+    private readonly opts: CaveOptions;
 
-    constructor(seed: number) {
+    constructor(seed: number, opts: CaveOptions = ENDLESS_OPTIONS) {
+        this.opts = opts;
         this.rng = new Rng(seed);
         this.world = new World(new Grid(ENDLESS_WIDTH, 0, Tile.Wall));
         this.cx = Math.floor(ENDLESS_WIDTH / 2);
@@ -173,11 +187,11 @@ export class EndlessGenerator {
         for (const c of seg.cells) {
             if (world.itemAt(c.x, c.y) !== undefined) continue;
             let item = Item.Firefly;
-            if (h > 24 && rng.chance(0.012)) item = rng.pick([Item.Shield, Item.Magnet, Item.Freeze]);
+            if (h > this.opts.powerUpsFrom && rng.chance(0.012)) item = rng.pick([Item.Shield, Item.Magnet, Item.Freeze]);
             else if (rng.chance(0.07)) item = Item.Coin;
             world.setItem(c.x, c.y, item);
         }
-        if (h < SAFE_ROWS) return;
+        if (h < this.opts.safeRows) return;
 
         // Side pocket: a dead-end cell next to the route, holding a spike or a coin.
         // Pockets go below sideways moves and beside (not at the top of) vertical ones,
@@ -201,11 +215,11 @@ export class EndlessGenerator {
             }
         }
 
-        const difficulty = Math.min(1, (h - SAFE_ROWS) / 300);
+        const difficulty = this.opts.difficulty ?? Math.min(1, (h - this.opts.safeRows) / 300);
         const len = seg.cells.length;
         if (rng.chance(0.08 + 0.27 * difficulty)) this.tryPlaceBat(seg, 2.2 + difficulty * 1.2);
 
-        if (!horizontal && len >= 3 && h > SAFE_ROWS + 20 && rng.chance(0.06 + 0.24 * difficulty)) {
+        if (!horizontal && len >= 3 && h > this.opts.dartsFrom && rng.chance(0.06 + 0.24 * difficulty)) {
             const c = seg.cells[rng.int(1, len - 2)];
             const side = rng.chance(0.5) ? 1 : -1;
             const tx = c.x + side;
