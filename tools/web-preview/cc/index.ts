@@ -82,7 +82,17 @@ export class Graphics extends Component {
     rect(x: number, y: number, w: number, h: number): void { this.path.push((c) => c.rect(x, y, w, h)); }
     roundRect(x: number, y: number, w: number, h: number, r: number): void {
         const rr = Math.max(0, Math.min(r, Math.abs(w) / 2, Math.abs(h) / 2));
-        this.path.push((c) => { c.moveTo(x + rr, y); (c as any).roundRect(x, y, w, h, rr); });
+        // Built from arcTo: the canvas roundRect() method needs Safari 16+.
+        const x1 = x + w;
+        const y1 = y + h;
+        this.path.push((c) => {
+            c.moveTo(x + rr, y);
+            c.arcTo(x1, y, x1, y1, rr);
+            c.arcTo(x1, y1, x, y1, rr);
+            c.arcTo(x, y1, x, y, rr);
+            c.arcTo(x, y, x1, y, rr);
+            c.closePath();
+        });
     }
     circle(x: number, y: number, r: number): void {
         this.path.push((c) => { c.moveTo(x + r, y); c.arc(x, y, Math.max(0, r), 0, Math.PI * 2); });
