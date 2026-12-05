@@ -4,11 +4,11 @@ import { makeNode } from './ui-kit';
 export type MusicName = 'music-menu' | 'music-game';
 export type SfxName =
     | 'sfx-slide' | 'sfx-firefly' | 'sfx-coin' | 'sfx-star' | 'sfx-power'
-    | 'sfx-shield' | 'sfx-death' | 'sfx-win' | 'sfx-click';
+    | 'sfx-shield' | 'sfx-death' | 'sfx-win' | 'sfx-click' | 'sfx-snake-warn' | 'sfx-snake-run';
 
 const ALL: Array<MusicName | SfxName> = [
     'music-menu', 'music-game', 'sfx-slide', 'sfx-firefly', 'sfx-coin', 'sfx-star',
-    'sfx-power', 'sfx-shield', 'sfx-death', 'sfx-win', 'sfx-click',
+    'sfx-power', 'sfx-shield', 'sfx-death', 'sfx-win', 'sfx-click', 'sfx-snake-warn', 'sfx-snake-run',
 ];
 
 const MUSIC_VOLUME = 0.45;

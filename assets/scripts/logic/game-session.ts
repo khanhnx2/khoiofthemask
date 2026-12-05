@@ -1,11 +1,13 @@
 import { EndlessGenerator } from './endless-generator';
 import { computeSlide } from './grid';
+import { Rng } from './rng';
+import { Snake } from './snake';
 import { DIR_VEC, Dir, Item, POWER_UP_DURATION, Point, Tile } from './types';
 import { World } from './world';
 
 export type GameMode = 'level' | 'endless';
 export type GameState = 'ready' | 'playing' | 'won' | 'dead';
-export type DeathCause = 'spike' | 'bat' | 'dart' | 'darkness';
+export type DeathCause = 'spike' | 'bat' | 'dart' | 'darkness' | 'snake';
 
 export type SessionEvent =
     | { type: 'collect'; item: Item; x: number; y: number }
@@ -13,6 +15,8 @@ export type SessionEvent =
     | { type: 'slideEnd'; dir: Dir; x: number; y: number }
     | { type: 'shieldBreak'; x: number; y: number }
     | { type: 'death'; cause: DeathCause; x: number; y: number }
+    | { type: 'snakeWarn'; y: number; dir: 1 | -1 }
+    | { type: 'snakeRun'; y: number; dir: 1 | -1 }
     | { type: 'win' };
 
 /** Tiles per second while sliding. */
@@ -20,12 +24,18 @@ export const SLIDE_SPEED = 24;
 const HIT_RADIUS = 0.62;
 const MAGNET_RADIUS = 2.6;
 const INVULN_TIME = 1.5;
+/** Endless runs get snakes once the player has climbed this many rows. */
+export const ENDLESS_SNAKE_HEIGHT = 12;
 
 export interface SessionOptions {
     mode: GameMode;
     /** Darkness rise speed in rows per second; 0 disables it. */
     darknessSpeed: number;
     generator?: EndlessGenerator;
+    /** Levels: average seconds between snakes; 0 or missing = no snakes. Endless picks its own pace. */
+    snakeEvery?: number;
+    /** Seed for random snake timing and sides (tests pass a fixed one). */
+    seed?: number;
 }
 
 export class Player {
@@ -94,6 +104,12 @@ export class GameSession {
     private readonly baseDarknessSpeed: number;
     darknessY: number;
 
+    /** The snake currently warning or running, if any. */
+    snake: Snake | null = null;
+    private readonly snakeEvery: number;
+    private snakeTimer = 0;
+    private readonly rng: Rng;
+
     private pendingDir: Dir | null = null;
 
     constructor(world: World, opts: SessionOptions) {
@@ -106,6 +122,9 @@ export class GameSession {
         this.darknessEnabled = opts.darknessSpeed > 0;
         this.baseDarknessSpeed = opts.darknessSpeed;
         this.darknessY = world.start.y - 5;
+        this.snakeEvery = opts.snakeEvery ?? 0;
+        this.rng = new Rng(opts.seed ?? Date.now());
+        this.snakeTimer = this.nextSnakeDelay();
         if (this.generator) this.generator.generateUntil(this.player.cellY + 40);
     }
 
@@ -148,6 +167,8 @@ export class GameSession {
             this.updateHazards(dt);
             if (this.isOver) return;
             if (this.state === 'playing') this.updateDarkness(dt);
+            if (this.isOver) return;
+            if (this.state === 'playing') this.updateSnake(dt);
             if (this.isOver) return;
         }
 
@@ -261,6 +282,41 @@ export class GameSession {
         const maxGap = this.mode === 'endless' ? 13 : 16;
         if (p.y - this.darknessY > maxGap) this.darknessY = p.y - maxGap;
         if (this.darknessY >= p.y - 0.35) this.hit('darkness');
+    }
+
+    private get snakesActive(): boolean {
+        if (this.mode === 'endless') return this.height >= ENDLESS_SNAKE_HEIGHT;
+        return this.snakeEvery > 0;
+    }
+
+    /** Seconds until the next snake; endless snakes come more often the higher you climb. */
+    private nextSnakeDelay(): number {
+        const base = this.mode === 'endless' ? Math.max(5, 10 - this.height * 0.02) : this.snakeEvery;
+        return base + this.rng.next() * 3;
+    }
+
+    private updateSnake(dt: number): void {
+        const p = this.player;
+        if (!this.snake) {
+            if (!this.snakesActive) return;
+            this.snakeTimer -= dt;
+            if (this.snakeTimer > 0) return;
+            // Target the row the player is on right now; they have the warning time to leave it.
+            const dir = this.rng.next() < 0.5 ? 1 : -1;
+            this.snake = new Snake(p.cellY, dir, this.world.grid.width);
+            this.events.push({ type: 'snakeWarn', y: this.snake.y, dir });
+            return;
+        }
+        const snake = this.snake;
+        if (snake.update(dt)) this.events.push({ type: 'snakeRun', y: snake.y, dir: snake.dir });
+        if (snake.touches(p.x, p.y, HIT_RADIUS)) {
+            this.hit('snake');
+            if (this.isOver) return;
+        }
+        if (snake.phase === 'gone') {
+            this.snake = null;
+            this.snakeTimer = this.nextSnakeDelay();
+        }
     }
 
     private checkStandingOnSpike(): void {

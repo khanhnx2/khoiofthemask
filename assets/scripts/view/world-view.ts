@@ -2,6 +2,7 @@ import { Color, Graphics, Node } from 'cc';
 import { GameSession, SessionEvent } from '../logic/game-session';
 import { DIR_VEC, Dir, Item, Tile, dartTileDir } from '../logic/types';
 import { LanternSkin } from '../logic/save-data';
+import { SNAKE_LENGTH } from '../logic/snake';
 import { PALETTE, hex, withAlpha } from './palette';
 import { makeNode } from './ui-kit';
 
@@ -33,6 +34,7 @@ export class WorldView {
     private readonly actors: Graphics;
     private readonly fx: Graphics;
     private readonly dark: Graphics;
+    private readonly alert: Graphics;
     private readonly bodyColor: Color;
     private readonly glowColor: Color;
     private particles: Particle[] = [];
@@ -54,6 +56,7 @@ export class WorldView {
         this.actors = makeNode('Actors', this.root).addComponent(Graphics);
         this.fx = makeNode('Fx', this.root).addComponent(Graphics);
         this.dark = makeNode('Darkness', this.root).addComponent(Graphics);
+        this.alert = makeNode('SnakeAlert', this.root).addComponent(Graphics);
         this.camY = session.player.y;
         this.placeCamera(1);
     }
@@ -69,6 +72,7 @@ export class WorldView {
             case 'slideEnd': this.squash = 0.14; break;
             case 'shieldBreak': this.burst(e.x, e.y, PALETTE.shield, 18, 1.4); this.shake = 0.2; break;
             case 'death': this.burst(e.x, e.y, this.bodyColor, 30, 2); this.shake = 0.35; break;
+            case 'snakeRun': this.shake = Math.max(this.shake, 0.25); break;
             default: break;
         }
     }
@@ -84,6 +88,7 @@ export class WorldView {
         this.drawActors(y0, y1);
         this.drawParticles(dt);
         this.drawDarkness(y0);
+        this.drawSnake();
     }
 
     // ---------------------------------------------------------------- camera
@@ -495,6 +500,101 @@ export class WorldView {
             g.fill();
         }
         this.particles = this.particles.filter((p) => p.life > 0);
+    }
+
+    /**
+     * The snake hazard, drawn above everything (it passes through walls): while warning,
+     * the screen flashes red and its row is marked with arrows; then the body runs across.
+     */
+    private drawSnake(): void {
+        const g = this.alert;
+        g.clear();
+        const snake = this.session.snake;
+        if (!snake) return;
+        const frozen = this.session.freezeTime > 0;
+        const screenBottom = -this.screenH / 2 - this.root.position.y;
+        const left = -this.screenW / 2 - this.root.position.x;
+        const rowY = this.cy(snake.y);
+
+        if (snake.phase === 'warn') {
+            const k = snake.warnProgress;
+            // Blinks faster as the snake gets closer.
+            const blink = 0.5 + 0.5 * Math.sin(this.time * (10 + 18 * k));
+            g.fillColor = withAlpha(PALETTE.snakeAlert, 25 + 55 * blink);
+            g.rect(left, screenBottom, this.screenW, this.screenH);
+            g.fill();
+            g.lineWidth = 14;
+            g.strokeColor = withAlpha(PALETTE.snakeAlert, 120 + 120 * blink);
+            g.rect(left + 7, screenBottom + 7, this.screenW - 14, this.screenH - 14);
+            g.stroke();
+            // The danger row, with chevrons racing in the snake's direction.
+            g.fillColor = withAlpha(PALETTE.snakeAlert, 60 + 90 * blink);
+            g.rect(left, rowY - TILE / 2, this.screenW, TILE);
+            g.fill();
+            g.strokeColor = withAlpha(PALETTE.text, 160 + 90 * blink);
+            g.lineWidth = 6;
+            const gap = 90;
+            const shift = ((this.time * 260) % gap) * snake.dir;
+            for (let x = left - gap; x < left + this.screenW + gap; x += gap) {
+                const cx = x + shift;
+                g.moveTo(cx - 12 * snake.dir, rowY + 16);
+                g.lineTo(cx + 8 * snake.dir, rowY);
+                g.lineTo(cx - 12 * snake.dir, rowY - 16);
+                g.stroke();
+            }
+            // A warning badge on the side the snake comes from.
+            const bx = snake.dir === 1 ? left + 46 : left + this.screenW - 46;
+            g.fillColor = withAlpha(PALETTE.snakeAlert, 230);
+            g.circle(bx, rowY, 34 + 6 * blink);
+            g.fill();
+            g.fillColor = PALETTE.text;
+            g.rect(bx - 5, rowY - 4, 10, 26);
+            g.circle(bx, rowY - 15, 6);
+            g.fill();
+            return;
+        }
+        if (snake.phase !== 'run') return;
+
+        // Body: overlapping scales from tail to head, slithering up and down.
+        const steps = (SNAKE_LENGTH - 1) * 3;
+        const wiggle = (i: number) => (frozen ? 0 : Math.sin(this.time * 22 - i * 0.9)) * 9;
+        for (let i = steps; i >= 0; i--) {
+            const tx = snake.headX - snake.dir * (i / 3);
+            const x = this.cx(tx);
+            const y = rowY + wiggle(i);
+            const r = 25 - i * 0.6;
+            g.fillColor = frozen ? PALETTE.freeze : (i % 2 === 0 ? PALETTE.snake : PALETTE.snakeDark);
+            g.circle(x, y, r);
+            g.fill();
+            g.fillColor = withAlpha(PALETTE.snakeBelly, 200);
+            g.circle(x, y - r * 0.35, r * 0.45);
+            g.fill();
+        }
+        const hx = this.cx(snake.headX) + snake.dir * 10;
+        const hy = rowY + wiggle(0);
+        // Head, flickering tongue and glowing eyes.
+        g.fillColor = frozen ? PALETTE.freeze : PALETTE.snake;
+        g.ellipse(hx, hy, 34, 26);
+        g.fill();
+        if (!frozen && Math.sin(this.time * 30) > 0) {
+            g.strokeColor = PALETTE.spike;
+            g.lineWidth = 4;
+            const tip = hx + snake.dir * 56;
+            g.moveTo(hx + snake.dir * 30, hy);
+            g.lineTo(tip, hy);
+            g.lineTo(tip + snake.dir * 8, hy + 7);
+            g.moveTo(tip, hy);
+            g.lineTo(tip + snake.dir * 8, hy - 7);
+            g.stroke();
+        }
+        g.fillColor = PALETTE.batEye;
+        g.circle(hx + snake.dir * 12, hy + 10, 6);
+        g.circle(hx + snake.dir * 12, hy - 10, 6);
+        g.fill();
+        g.fillColor = PALETTE.eye;
+        g.circle(hx + snake.dir * 14, hy + 10, 2.5);
+        g.circle(hx + snake.dir * 14, hy - 10, 2.5);
+        g.fill();
     }
 
     private drawDarkness(y0: number): void {

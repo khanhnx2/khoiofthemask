@@ -129,7 +129,8 @@ export const LEVELS: readonly LevelDef[] = [
     },
     {
         name: 'Mê Cung Đá',
-        hint: 'Có nhiều ngả rẽ. Sao nằm ở những góc khuất.',
+        hint: 'Màn hình nháy đỏ là rắn sắp lao qua hàng của bạn. Rời hàng đó ngay!',
+        snakes: 8,
         rows: [
             '###########',
             '#*...##..E#',
@@ -154,6 +155,7 @@ export const LEVELS: readonly LevelDef[] = [
         name: 'Đỉnh Hang',
         hint: 'Màn cuối. Mọi thứ cùng lúc!',
         darkness: 0.7,
+        snakes: 9,
         rows: [
             '###########',
             '#E...*....#',

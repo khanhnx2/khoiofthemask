@@ -8,6 +8,8 @@ export interface LevelDef {
     rows: string[];
     /** Rows per second the darkness rises. 0 or missing = no darkness. */
     darkness?: number;
+    /** Average seconds between snakes crossing the row you stand on. Missing = no snakes. */
+    snakes?: number;
     /** Optional one-line tip shown when the level starts. */
     hint?: string;
 }

@@ -30,6 +30,7 @@ const DEATH_TEXT: Record<DeathCause, string> = {
     bat: 'Khôi bị dơi tông trúng!',
     dart: 'Khôi trúng phải tên!',
     darkness: 'Bóng Tối đã nuốt chửng Khôi!',
+    snake: 'Khôi bị rắn khổng lồ cuốn đi!',
 };
 
 interface Hud {
@@ -149,7 +150,9 @@ export class GameRoot extends Component {
     private startLevel(index: number): void {
         const def = LEVELS[index];
         this.levelIndex = index;
-        this.beginSession(new GameSession(parseLevel(def), { mode: 'level', darknessSpeed: def.darkness ?? 0 }));
+        this.beginSession(new GameSession(parseLevel(def), {
+            mode: 'level', darknessSpeed: def.darkness ?? 0, snakeEvery: def.snakes ?? 0,
+        }));
         this.flashText(`Màn ${index + 1}: ${def.name}`, def.hint);
     }
 
@@ -178,6 +181,8 @@ export class GameRoot extends Component {
             case 'shieldBreak': this.sound.play('sfx-shield'); break;
             case 'death': this.sound.play('sfx-death'); break;
             case 'win': this.sound.play('sfx-win'); break;
+            case 'snakeWarn': this.sound.play('sfx-snake-warn'); break;
+            case 'snakeRun': this.sound.play('sfx-snake-run'); break;
             case 'collect':
                 switch (e.item) {
                     case Item.Firefly: this.sound.play('sfx-firefly', 0.5); break;

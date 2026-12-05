@@ -115,3 +115,46 @@ test('endless sessions keep generating ahead of the player', () => {
     assert.ok(gen.routeTop >= s.player.cellY + 40);
     assert.equal(s.world.countItems(Item.Star), 0);
 });
+
+test('a snake warns first, then runs across the row through the walls', () => {
+    const rows = ['#######', '#  #  #', '#P # ##', '#######'];
+    const s = new GameSession(parseLevel({ name: 't', rows }), { mode: 'level', darknessSpeed: 0, snakeEvery: 1, seed: 3 });
+    s.move(Dir.Up); // starts the run, then the player just waits in place
+    run(s, 0.5);
+    const y = s.player.cellY;
+    run(s, 10);
+    const warn = s.events.find((e) => e.type === 'snakeWarn');
+    assert.ok(warn && warn.type === 'snakeWarn');
+    assert.equal(warn.y, y);
+    assert.equal(s.state, 'dead');
+    const death = s.events.find((e) => e.type === 'death');
+    assert.ok(death && death.type === 'death' && death.cause === 'snake');
+    const runAt = s.events.findIndex((e) => e.type === 'snakeRun');
+    assert.ok(runAt > s.events.indexOf(warn), 'the warning comes before the run');
+});
+
+test('leaving the row during the warning dodges the snake', () => {
+    const rows = ['#####', '#   #', '#   #', '#P  #', '#####'];
+    const s = new GameSession(parseLevel({ name: 't', rows }), { mode: 'level', darknessSpeed: 0, snakeEvery: 1, seed: 5 });
+    s.move(Dir.Right);
+    let dodged = false;
+    for (let t = 0; t < 12; t += 1 / 60) {
+        s.update(1 / 60);
+        const snake = s.snake;
+        if (snake && snake.phase === 'warn' && snake.y === s.player.cellY && !s.player.sliding) {
+            s.move(s.player.cellY === 1 ? Dir.Up : Dir.Down);
+            dodged = true;
+        }
+    }
+    assert.ok(dodged, 'at least one snake came');
+    assert.equal(s.state, 'playing');
+});
+
+test('endless snakes only start after climbing a little', () => {
+    const gen = new EndlessGenerator(9);
+    const s = new GameSession(gen.world, { mode: 'endless', darknessSpeed: 0, generator: gen, seed: 1 });
+    s.move(Dir.Up);
+    run(s, 20);
+    assert.ok(s.height < 12);
+    assert.ok(!s.events.some((e) => e.type === 'snakeWarn'));
+});

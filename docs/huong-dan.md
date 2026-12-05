@@ -8,6 +8,7 @@ Game arcade dọc cho điện thoại, làm bằng **Cocos Creator 3.8**. Bạn 
 - Vuốt trong lúc đang lướt: lệnh được ghi nhớ và chạy ngay khi Khôi dừng.
 - Nhặt **đom đóm** (điểm), **xu** (tiền mua đèn mới), **sao** (3 sao mỗi màn).
 - Tránh **gai**, **dơi**, **tên** từ ống phóng và **Bóng Tối** dâng từ dưới lên.
+- **Rắn khổng lồ**: màn hình nháy đỏ, có còi báo và mũi tên chỉ hàng bạn đang đứng. Khoảng 1,6 giây sau, rắn lao ngang qua cả hàng đó (từ trái sang phải hoặc ngược lại), xuyên qua cả tường. Hãy rời khỏi hàng đó trước khi rắn tới. Rắn có ở màn 7, màn 8 và chế độ Vô Tận (từ độ cao 12 trở lên, càng lên cao càng hay xuất hiện).
 - Vật phẩm hỗ trợ:
   - **Khiên**: đỡ một đòn, sau đó bất tử 1,5 giây.
   - **Nam châm**: hút đom đóm và xu xung quanh trong 10 giây.
@@ -50,6 +51,7 @@ Chơi tại: https://khanhnx2.github.io/khoiofthemask/
 - Mỗi lần push lên nhánh `main`, workflow [deploy-pages.yml](../.github/workflows/deploy-pages.yml) sẽ chạy test, build bản trình duyệt (`npm run preview:build`) rồi đưa thư mục `tools/web-preview/www` lên Pages.
 - Đây là **PWA**: trên điện thoại chọn "Thêm vào màn hình chính" (hoặc nút cài đặt trên Chrome máy tính), game sẽ mở toàn màn hình như một app và **chơi được khi không có mạng**.
 - **Cập nhật:** mỗi lần build có một số phiên bản mới (`version` trong package.json + mã commit + thời gian), được ghi vào `sw.js` do [prepare-www.js](../tools/web-preview/prepare-www.js) tạo từ [sw-template.js](../tools/web-preview/sw-template.js). Khi có bản mới, nó tải ngầm, rồi game hiện thanh **"Có phiên bản mới! — CẬP NHẬT"**. Bấm vào thì game tải lại với bản mới. Game tự kiểm tra bản mới mỗi khi bạn quay lại game và cứ 5 phút một lần.
+- Trên iPhone, game luôn nằm gọn trong vùng an toàn (không bị tai thỏ, thanh trạng thái hay thanh Home che). Khi xoay máy hoặc kích thước màn hình thay đổi, game tự thu nhỏ cho vừa.
 - Trên server thử nghiệm ở máy (`npm run preview`), service worker bị tắt để không giữ bản cũ. Thêm `?sw` vào cuối địa chỉ nếu muốn thử nó.
 - Icon app được vẽ bằng [make-icons.py](../tools/web-preview/make-icons.py).
 
@@ -59,13 +61,15 @@ Nhạc và hiệu ứng là nhạc gốc, được tổng hợp bằng code tron
 
 - `music-menu`: nhạc nhẹ 90 BPM cho menu, 43 giây, lặp lại.
 - `music-game`: nhạc dồn dập 128 BPM khi chơi, 30 giây, lặp lại. Giai điệu dùng âm giai ngũ cung La thứ.
-- `sfx-*`: lướt, đom đóm, xu, sao, power-up, vỡ khiên, chết, qua màn, bấm nút.
+- `sfx-*`: lướt, đom đóm, xu, sao, power-up, vỡ khiên, chết, qua màn, bấm nút, còi báo rắn và tiếng rắn lao qua.
 
 Nút **♪ BẬT/TẮT** nằm ở góc menu và trong màn tạm dừng. Lựa chọn này được lưu lại. Muốn sửa giai điệu, bạn chỉnh các dòng nốt trong script rồi chạy lại (cần `numpy` và `ffmpeg`):
 
 ```bash
 python tools/audio/generate-audio.py
 ```
+
+Muốn tạo lại riêng vài file, ghi tên của chúng sau lệnh, ví dụ `python tools/audio/generate-audio.py sfx-snake-warn sfx-snake-run`.
 
 Trên web, trình duyệt chỉ cho phát âm thanh sau lần chạm hoặc bấm phím đầu tiên.
 
@@ -78,6 +82,7 @@ assets/scripts/
     types.ts            Hướng, ô bản đồ, vật phẩm
     grid.ts             Lưới bản đồ và luật lướt (computeSlide)
     world.ts            Vật phẩm, dơi, ống tên, mũi tên
+    snake.ts            Rắn khổng lồ: báo động rồi lao ngang qua một hàng
     game-session.ts     Mô phỏng một lượt chơi (di chuyển, va chạm, power-up, Bóng Tối)
     level-parser.ts     Đọc màn chơi dạng chữ ASCII
     levels.ts           8 màn chơi
@@ -107,7 +112,7 @@ Thêm một mục vào `assets/scripts/logic/levels.ts`. Mỗi màn rộng 11 ô
 | `F` | băng giá | `h` / `v` | dơi bay ngang / dọc |
 | `U` `D` `L` `R` | ống tên bắn lên / xuống / trái / phải | | |
 
-Đặt `darkness: 0.6` (số hàng/giây) để bật Bóng Tối cho màn đó. Sau đó chạy test. Test sẽ báo lỗi nếu lối ra hoặc sao nào không tới được mà không chạm gai.
+Đặt `darkness: 0.6` (số hàng/giây) để bật Bóng Tối cho màn đó, và `snakes: 8` (trung bình số giây giữa hai lần rắn xuất hiện) để bật rắn. Sau đó chạy test. Test sẽ báo lỗi nếu lối ra hoặc sao nào không tới được mà không chạm gai.
 
 ## Chạy test
 

@@ -1,13 +1,14 @@
 """
 Generates the game's original chiptune music and sound effects.
 
-Usage:  python tools/audio/generate-audio.py
+Usage:  python tools/audio/generate-audio.py [name ...]   (no names = regenerate everything)
 Needs:  numpy, and ffmpeg on PATH (WAV is converted to MP3, which every platform plays).
 Output: assets/resources/audio/*.mp3  (loaded at runtime with resources.load('audio/<name>'))
 """
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import wave
 
@@ -199,6 +200,19 @@ def sfx():
     slide = noise(len(t), 7) * np.sin(np.pi * t / t[-1]) * 0.22
     # Crude low-pass so the whoosh sounds airy instead of hissy.
     slide = np.convolve(slide, np.ones(6) / 6, mode='same')
+    # Snake alarm: four two-tone siren pulses, each a little faster, filling the 1.6 s warning.
+    warn = np.zeros(int(1.6 * SR))
+    start = 0.0
+    for i, length in enumerate([0.46, 0.4, 0.36, 0.32]):
+        pulse = np.concatenate([seq(['A5'], length / 2, square, 0.32, duty=0.25),
+                                seq(['D#5'], length / 2, square, 0.32, duty=0.25)])
+        place(warn, start, pulse * (0.8 + 0.07 * i))
+        start += length
+    # Snake run: a hissing rush over a low rumble that swells and fades as it passes.
+    run_t = t_axis(1.0)
+    hiss = np.convolve(noise(len(run_t), 11), np.ones(3) / 3, mode='same') * 0.35
+    rumble = square(55 + 25 * np.sin(2 * np.pi * 9 * run_t), run_t, duty=0.3) * 0.25
+    snake_run = (hiss + rumble) * np.sin(np.pi * run_t / run_t[-1]) ** 0.7
     death_t = t_axis(0.7)
     death = sweep(620, 70, 0.7, square, 0.45, duty=0.5) + noise(len(death_t), 3) * np.exp(-death_t * 6) * 0.25
     return {
@@ -211,6 +225,8 @@ def sfx():
         'sfx-death': death,
         'sfx-win': seq(['A5', 'C6', 'E6', 'A6', 'E6', 'A6'], 0.09, square, 0.3, duty=0.25),
         'sfx-click': seq(['E6'], 0.035, square, 0.25, duty=0.5),
+        'sfx-snake-warn': warn,
+        'sfx-snake-run': snake_run,
     }
 
 
@@ -237,6 +253,12 @@ def main():
         raise SystemExit('ffmpeg not found on PATH')
     os.makedirs(OUT, exist_ok=True)
     tracks = {'music-game': song_game(), 'music-menu': song_menu(), **sfx()}
+    wanted = sys.argv[1:]
+    unknown = [n for n in wanted if n not in tracks]
+    if unknown:
+        raise SystemExit(f'unknown track(s): {", ".join(unknown)}')
+    if wanted:
+        tracks = {n: tracks[n] for n in wanted}
     with tempfile.TemporaryDirectory() as tmp:
         for name, samples in tracks.items():
             write_mp3(name, samples, tmp)
