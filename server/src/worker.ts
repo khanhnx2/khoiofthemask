@@ -8,7 +8,7 @@
  *   TURN_KEY_API_TOKEN  Cloudflare Realtime TURN key token   (optional)
  */
 import { DurableObject } from 'cloudflare:workers';
-import { MemberId, RoomConn, RoomCore, ServerMessage, parsePins } from '../../assets/scripts/logic/family-room';
+import { MemberId, RoomConn, RoomCore, SavedRoom, ServerMessage, parsePins } from '../../assets/scripts/logic/family-room';
 
 export interface Env {
     ROOM: DurableObjectNamespace<FamilyRoom>;
@@ -22,6 +22,8 @@ export interface Env {
 const STUN_ONLY = [{ urls: 'stun:stun.cloudflare.com:3478' }];
 /** TURN credentials are fetched once and reused for this long (they are issued for 24 h). */
 const ICE_CACHE_MS = 12 * 60 * 60 * 1000;
+/** Storage key of the room's race state (kept while the object sleeps). */
+const ROOM_KEY = 'room';
 
 export default {
     async fetch(request: Request, env: Env): Promise<Response> {
@@ -57,6 +59,12 @@ export class FamilyRoom extends DurableObject<Env> {
             parsePins(env.PINS),
             () => this.ctx.getWebSockets().map((ws) => this.wrap(ws)),
             () => this.iceServers(),
+            Date.now,
+            Math.random,
+            {
+                load: () => ctx.storage.kv.get<SavedRoom>(ROOM_KEY),
+                save: (room) => ctx.storage.kv.put(ROOM_KEY, room),
+            },
         );
     }
 

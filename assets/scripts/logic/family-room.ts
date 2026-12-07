@@ -80,13 +80,24 @@ export interface RoomConn {
     close(code: number, reason: string): void;
 }
 
-interface Race {
+export interface Race {
     id: number;
     seed: number;
     players: MemberId[];
     results: Partial<Record<MemberId, RaceResult>>;
     startedAt: number;
     startsAt: number;
+}
+
+/** What has to outlive the server object going to sleep between messages. */
+export interface SavedRoom {
+    race: Race | null;
+    nextRaceId: number;
+}
+
+export interface RoomStore {
+    load(): SavedRoom | undefined;
+    save(room: SavedRoom): void;
 }
 
 /**
@@ -107,7 +118,19 @@ export class RoomCore {
         private readonly iceServers: () => Promise<unknown[]>,
         private readonly now: () => number = Date.now,
         private readonly random: () => number = Math.random,
-    ) {}
+        private readonly store: RoomStore | null = null,
+    ) {
+        // The server may sleep during a countdown or a long race: pick up the race where it was.
+        const saved = store?.load();
+        if (saved) {
+            this.race = saved.race;
+            this.nextRaceId = saved.nextRaceId;
+        }
+    }
+
+    private persist(): void {
+        this.store?.save({ race: this.race, nextRaceId: this.nextRaceId });
+    }
 
     /** Members with a logged-in connection, in a fixed order. */
     members(): MemberState[] {
@@ -242,6 +265,7 @@ export class RoomCore {
             };
         }
         for (const c of ready) c.ready = false;
+        this.persist();
         this.sendRace();
         this.broadcastMembers();
     }
@@ -268,6 +292,7 @@ export class RoomCore {
             this.broadcast({ t: 'race-over', id: race.id, results: race.results });
             this.race = null;
         }
+        this.persist();
         this.broadcastMembers(); // who is still racing changed
         if (!this.race) this.tryStartRace(); // others may have got ready meanwhile
     }

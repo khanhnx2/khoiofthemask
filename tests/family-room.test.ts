@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-    CLOSE_BAD_PIN, CLOSE_KICKED, MemberId, RACE_COUNTDOWN_MS, RoomConn, RoomCore, ServerMessage, parsePins, rankRace,
+    CLOSE_BAD_PIN, CLOSE_KICKED, MemberId, RACE_COUNTDOWN_MS, SavedRoom, RoomConn, RoomCore, ServerMessage, parsePins, rankRace,
 } from '../assets/scripts/logic/family-room';
 
 // Test-only PINs; the real ones live only in the server's secret store.
@@ -183,6 +183,34 @@ test('everyone sees who is racing, so a late arrival knows to wait', async () =>
     assert.deepEqual(racing(), ['khoi'], 'Bố is out');
     await r.say(khoi, { t: 'race-result', id: race.id, result: { height: 9, score: 30, time: 19, left: false } });
     assert.deepEqual(racing(), [], 'the race is over');
+});
+
+test('a race survives the server going to sleep during the countdown', async () => {
+    let saved: SavedRoom | undefined;
+    const store = { load: () => saved && structuredClone(saved), save: (room: SavedRoom) => { saved = structuredClone(room); } };
+    const conns: FakeConn[] = [];
+    const make = () => new RoomCore(PINS, () => conns, async () => [], () => 1000, () => 0.5, store);
+    let core = make();
+    const join = async (pin: string) => {
+        const c = new FakeConn();
+        conns.push(c);
+        await core.onMessage(c, JSON.stringify({ t: 'hello', pin }));
+        return c;
+    };
+    const dad = await join('111111');
+    const khoi = await join('222222');
+    await core.onMessage(dad, JSON.stringify({ t: 'ready', on: true }));
+    await core.onMessage(khoi, JSON.stringify({ t: 'ready', on: true }));
+    const race = dad.last('race')!.race;
+
+    core = make(); // woken up again: a brand-new object, same sockets
+    await core.onMessage(khoi, JSON.stringify({ t: 'pos', x: 3, y: 20 }));
+    assert.deepEqual(dad.last('pos'), { t: 'pos', from: 'khoi', x: 3, y: 20 }, 'positions still relayed');
+    await core.onMessage(dad, JSON.stringify({ t: 'race-result', id: race.id, result: { height: 4, score: 8, time: 9, left: false } }));
+    await core.onMessage(khoi, JSON.stringify({ t: 'race-result', id: race.id, result: { height: 19, score: 50, time: 30, left: false } }));
+    assert.ok(dad.last('race-over'), 'results still counted');
+    assert.equal(saved?.race, null);
+    assert.equal(saved?.nextRaceId, race.id + 1);
 });
 
 test('the race ranking puts the highest climb first and dropouts last', () => {
