@@ -398,11 +398,10 @@ export class WorldView {
         }
 
         this.drawChaser(g, frozen);
-        // Other racers: see-through, a little smaller, drawn under the player.
+        // Other racers: drawn as solid as the player (each hero has its own look), just under them.
         for (const ghost of this.ghosts) {
             if (ghost.y < y0 - 1 || ghost.y > y1 + 1) continue;
-            drawHero(g, ghost.hero, this.cx(ghost.x), this.cy(ghost.y), 0.85,
-                withAlpha(this.bodyColor, 110), withAlpha(this.glowColor, 70), { glow: 0.4 });
+            drawHero(g, ghost.hero, this.cx(ghost.x), this.cy(ghost.y), 1, this.bodyColor, this.glowColor, { glow: 1 });
         }
         if (s.state !== 'dead') this.drawPlayer(g);
 
