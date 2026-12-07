@@ -442,6 +442,8 @@ function start(canvasEl: HTMLCanvasElement): void {
 
     setupPointer(canvasEl);
     window.addEventListener('keydown', (e) => {
+        // Typing in a text field (the family chat) is not game input.
+        if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
         if (e.keyCode >= 37 && e.keyCode <= 40) e.preventDefault();
         emitGlobal(Input.EventType.KEY_DOWN, new EventKeyboard(e.keyCode));
     });

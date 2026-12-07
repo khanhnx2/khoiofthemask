@@ -4,8 +4,9 @@ import {
 } from 'cc';
 import { EDITOR } from 'cc/env';
 import { EndlessGenerator } from './logic/endless-generator';
-import { MEMBERS, MemberId, RACE_MIN_PLAYERS, RaceInfo, RaceResult, rankRace } from './logic/family-room';
+import { ChatLine, MEMBERS, MemberId, RACE_MIN_PLAYERS, RaceInfo, RaceResult, rankRace } from './logic/family-room';
 import { FamilyLink, familyServerUrl } from './net/family-link';
+import { ChatPanel, ChatSpeaker } from './view/chat-panel';
 import { DeathCause, GameSession, SessionEvent } from './logic/game-session';
 import { parseLevel } from './logic/level-parser';
 import { LEVEL_COUNT, getLevel, levelSummary } from './logic/levels';
@@ -107,6 +108,9 @@ export class GameRoot extends Component {
     private pinEntry = '';
     private pinError = '';
     private race: RaceState | null = null;
+    private chatPanel: ChatPanel | null = null;
+    /** Chat lines from the others that came in while the chat box was closed. */
+    private chatUnread = 0;
 
     onLoad(): void {
         this.setupResolution();
@@ -121,7 +125,11 @@ export class GameRoot extends Component {
         this.input = new SwipeInput((dir) => this.onSwipe(dir));
         this.sound = new Sound(makeNode('Audio', this.node), this.save.soundOn);
         setButtonClickHook(() => this.sound.play('sfx-click', 0.6));
-        if (FamilyLink.supported()) this.family = this.createFamilyLink();
+        if (FamilyLink.supported()) {
+            this.family = this.createFamilyLink();
+            this.chatPanel = new ChatPanel((line) => this.chatSpeaker(line), (text) => this.family?.sendChat(text),
+                () => this.refreshFamilyScreen());
+        }
         this.showMenu();
     }
 
@@ -217,8 +225,9 @@ export class GameRoot extends Component {
     }
 
     private beginSession(session: GameSession): void {
-        this.endSession();
         this.familyScreen = null;
+        this.chatPanel?.close();
+        this.endSession();
         this.session = session;
         this.worldView = new WorldView(this.gameLayer, session, this.save.hero, this.save.skin, this.width, this.height);
         this.paused = false;
@@ -402,6 +411,8 @@ export class GameRoot extends Component {
 
     private screen(name: string, dim = true): Node {
         this.familyScreen = null;
+        // The chat box belongs to the family room screens only.
+        if (name !== 'FamilyLobby' && name !== 'FamilyWaiting') this.chatPanel?.close();
         this.uiLayer.destroyAllChildren();
         return makeOverlay(this.uiLayer, name, this.width, this.height, dim ? withAlpha(PALETTE.backgroundDeep, 225) : null);
     }
@@ -594,8 +605,7 @@ export class GameRoot extends Component {
                 if (f.me && this.save.hero.id !== f.me) this.save.selectHero(f.me);
                 this.sound.setVoiceActive(f.voiceOn);
                 if (this.familyScreen === 'pin' && f.loggedIn) this.showLobby();
-                else if (this.familyScreen === 'lobby') this.showLobby();
-                else if (this.familyScreen === 'waiting') this.showWaitingRoom();
+                else this.refreshFamilyScreen();
             },
             kicked: () => this.onKicked(),
             badPin: () => {
@@ -623,6 +633,12 @@ export class GameRoot extends Component {
                 race.results = results;
                 race.over = true;
                 if (this.familyScreen === 'race-wait') this.showRaceWait();
+            },
+            chat: (line) => {
+                if (this.chatPanel?.isOpen) { this.chatPanel.add(line); return; }
+                if (line.from === this.family?.me) return;
+                this.chatUnread++;
+                this.refreshFamilyScreen();
             },
         });
     }
@@ -698,7 +714,33 @@ export class GameRoot extends Component {
             { color: PALETTE.buttonAccent });
         this.drawRaceRule(root, f, y0 - 180);
         makeButton(root, 'ĐĂNG XUẤT', 0, y0 - 260, 300, 80, () => { f.logout(); this.showPinPad(); });
-        makeButton(root, 'MENU', 0, -h / 2 + 110, 300, 90, () => { if (f.ready) f.setReady(false); this.showMenu(); });
+        makeButton(root, 'MENU', -170, -h / 2 + 110, 300, 90, () => { if (f.ready) f.setReady(false); this.showMenu(); });
+        this.drawChatButton(root, 170, -h / 2 + 110);
+    }
+
+    /** Redraw the lobby or the waiting room (after a member, chat or voice change). */
+    private refreshFamilyScreen(): void {
+        if (this.familyScreen === 'lobby') this.showLobby();
+        else if (this.familyScreen === 'waiting') this.showWaitingRoom();
+    }
+
+    private drawChatButton(root: Node, x: number, y: number): void {
+        const unread = this.chatUnread;
+        makeButton(root, unread > 0 ? `CHAT (${unread})` : 'CHAT', x, y, 300, 90, () => this.openChat(),
+            { color: unread > 0 ? PALETTE.buttonAccent : PALETTE.buttonGood });
+    }
+
+    private openChat(): void {
+        const f = this.family;
+        if (!f || !this.chatPanel) return;
+        this.chatUnread = 0;
+        this.chatPanel.open(f.chat);
+        this.refreshFamilyScreen();
+    }
+
+    private chatSpeaker(line: ChatLine): ChatSpeaker {
+        const color = { khoi: PALETTE.heroBoy, nguyen: PALETTE.heroGirl, bo: PALETTE.heroDad }[line.from] ?? PALETTE.text;
+        return { name: HEROES.find((h) => h.id === line.from)?.name ?? line.from, color: `rgb(${color.r}, ${color.g}, ${color.b})` };
     }
 
     /** After pressing ready: wait here until a second member is ready, then the race counts down. */
@@ -723,7 +765,8 @@ export class GameRoot extends Component {
         this.drawMicButton(root, f, y0);
         if (!f.ready) makeButton(root, 'SẴN SÀNG ĐUA', 0, y0 - 110, 440, 90, () => f.setReady(true), { color: PALETTE.buttonAccent });
         this.drawRaceRule(root, f, y0 - 180);
-        makeButton(root, 'HỦY', 0, -h / 2 + 110, 300, 90, () => { f.setReady(false); this.showLobby(); });
+        makeButton(root, 'HỦY', -170, -h / 2 + 110, 300, 90, () => { f.setReady(false); this.showLobby(); });
+        this.drawChatButton(root, 170, -h / 2 + 110);
     }
 
     /** Members in the race going on now (we are never one of them while in the lobby). */

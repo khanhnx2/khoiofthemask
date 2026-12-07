@@ -1,5 +1,5 @@
 /**
- * Browser side of the family room: login with a PIN, presence, voice chat and race messages.
+ * Browser side of the family room: login with a PIN, presence, voice chat, text chat and race messages.
  * Uses the browser's WebSocket, getUserMedia and RTCPeerConnection, so it only works in web
  * builds (FamilyLink.supported() says whether it can run here).
  *
@@ -7,7 +7,7 @@
  * peer-to-peer audio connection. The member whose id sorts first makes the offer.
  */
 import {
-    CLOSE_BAD_PIN, CLOSE_KICKED, ClientMessage, MemberId, MemberState, RaceInfo, RaceResult, ServerMessage,
+    CLOSE_BAD_PIN, CLOSE_KICKED, CHAT_HISTORY, ChatLine, ClientMessage, MemberId, MemberState, RaceInfo, RaceResult, ServerMessage,
 } from '../logic/family-room';
 
 /** Production room address, filled in after the Cloudflare Worker is deployed. */
@@ -33,6 +33,8 @@ export interface FamilyListener {
     pos(from: MemberId, x: number, y: number): void;
     raceResult(from: MemberId, result: RaceResult): void;
     raceOver(id: number, results: Partial<Record<MemberId, RaceResult>>): void;
+    /** A new chat line (the history arrives with the login and is in FamilyLink.chat). */
+    chat(line: ChatLine): void;
 }
 
 export type LinkState = 'offline' | 'connecting' | 'online';
@@ -50,6 +52,8 @@ export class FamilyLink {
     voiceOn = false;
     /** Last voice problem to show the player (for example: no microphone permission). */
     voiceError = '';
+    /** The latest family chat lines, oldest first. */
+    chat: ChatLine[] = [];
 
     private ws: WebSocket | null = null;
     private retry = 0;
@@ -124,6 +128,7 @@ export class FamilyLink {
     setReady(on: boolean): void { this.send({ t: 'ready', on }); }
     sendPos(x: number, y: number): void { this.send({ t: 'pos', x: Math.round(x * 100) / 100, y: Math.round(y * 100) / 100 }); }
     sendResult(id: number, result: RaceResult): void { this.send({ t: 'race-result', id, result }); }
+    sendChat(text: string): void { this.send({ t: 'chat', text }); }
 
     // ---------------------------------------------------------------- connection
 
@@ -188,6 +193,7 @@ export class FamilyLink {
                 this.me = msg.you;
                 this.members = msg.members;
                 this.iceServers = msg.iceServers as RTCIceServer[];
+                this.chat = msg.chat ?? [];
                 this.retry = 0;
                 // Voice is on in the room (lobby included) unless the player turned it off.
                 // This also reopens the mic after a reconnect, since a dropped connection closes it.
@@ -206,6 +212,10 @@ export class FamilyLink {
             case 'pos': this.listener.pos(msg.from, msg.x, msg.y); break;
             case 'race-result': this.listener.raceResult(msg.from, msg.result); break;
             case 'race-over': this.listener.raceOver(msg.id, msg.results); break;
+            case 'chat':
+                this.chat = [...this.chat, msg.line].slice(-CHAT_HISTORY);
+                this.listener.chat(msg.line);
+                break;
         }
     }
 

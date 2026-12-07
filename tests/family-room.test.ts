@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-    CLOSE_BAD_PIN, CLOSE_KICKED, MemberId, RACE_COUNTDOWN_MS, SavedRoom, RoomConn, RoomCore, ServerMessage, parsePins, rankRace,
+    CHAT_HISTORY, CHAT_MAX_LENGTH, CLOSE_BAD_PIN, CLOSE_KICKED, MemberId, RACE_COUNTDOWN_MS, SavedRoom, RoomConn, RoomCore, ServerMessage, parsePins, rankRace,
 } from '../assets/scripts/logic/family-room';
 
 // Test-only PINs; the real ones live only in the server's secret store.
@@ -211,6 +211,29 @@ test('a race survives the server going to sleep during the countdown', async () 
     assert.ok(dad.last('race-over'), 'results still counted');
     assert.equal(saved?.race, null);
     assert.equal(saved?.nextRaceId, race.id + 1);
+});
+
+test('chat lines reach everyone, are cleaned up, and the latest are kept for later logins', async () => {
+    const r = room();
+    const dad = await r.connect('111111');
+    const khoi = await r.connect('222222');
+    await r.say(dad, { t: 'chat', text: '  Chào cả nhà!  ' });
+    assert.deepEqual(khoi.last('chat')?.line, { from: 'bo', text: 'Chào cả nhà!', at: 1000 });
+    assert.ok(dad.last('chat'), 'the sender sees their own line too');
+    await r.say(khoi, { t: 'chat', text: '   ' });
+    assert.equal(dad.inbox.filter((m) => m.t === 'chat').length, 1, 'blank lines are dropped');
+    await r.say(khoi, { t: 'chat', text: 'x'.repeat(CHAT_MAX_LENGTH + 50) });
+    assert.equal(dad.last('chat')?.line.text.length, CHAT_MAX_LENGTH);
+    for (let i = 0; i < CHAT_HISTORY; i++) await r.say(khoi, { t: 'chat', text: `#${i}` });
+
+    const nguyen = await r.connect('333333');
+    const history = nguyen.last('welcome')!.chat;
+    assert.equal(history.length, CHAT_HISTORY);
+    assert.equal(history[history.length - 1].text, `#${CHAT_HISTORY - 1}`);
+
+    const stranger = new FakeConn();
+    await r.core.onMessage(stranger, JSON.stringify({ t: 'chat', text: 'spam' }));
+    assert.notEqual(dad.last('chat')?.line.text, 'spam', 'only members can chat');
 });
 
 test('the race ranking puts the highest climb first and dropouts last', () => {

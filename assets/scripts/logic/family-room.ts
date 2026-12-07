@@ -48,16 +48,30 @@ export interface MemberState {
     racing: boolean;
 }
 
+/** One line of the family chat. */
+export interface ChatLine {
+    from: MemberId;
+    text: string;
+    /** Server time, ms. */
+    at: number;
+}
+
+/** Lines kept and sent to whoever logs in. */
+export const CHAT_HISTORY = 50;
+/** Longest chat line, in characters. */
+export const CHAT_MAX_LENGTH = 200;
+
 export type ClientMessage =
     | { t: 'hello'; pin: string }
     | { t: 'voice'; on: boolean }
     | { t: 'ready'; on: boolean }
     | { t: 'signal'; to: MemberId; data: unknown }
     | { t: 'pos'; x: number; y: number }
-    | { t: 'race-result'; id: number; result: RaceResult };
+    | { t: 'race-result'; id: number; result: RaceResult }
+    | { t: 'chat'; text: string };
 
 export type ServerMessage =
-    | { t: 'welcome'; you: MemberId; members: MemberState[]; iceServers: unknown[] }
+    | { t: 'welcome'; you: MemberId; members: MemberState[]; iceServers: unknown[]; chat: ChatLine[] }
     | { t: 'members'; members: MemberState[] }
     | { t: 'bad-pin' }
     | { t: 'kicked' }
@@ -65,7 +79,8 @@ export type ServerMessage =
     | { t: 'race'; race: RaceInfo }
     | { t: 'pos'; from: MemberId; x: number; y: number }
     | { t: 'race-result'; from: MemberId; result: RaceResult }
-    | { t: 'race-over'; id: number; results: Partial<Record<MemberId, RaceResult>> };
+    | { t: 'race-over'; id: number; results: Partial<Record<MemberId, RaceResult>> }
+    | { t: 'chat'; line: ChatLine };
 
 /** Close codes the client reacts to. */
 export const CLOSE_BAD_PIN = 4001;
@@ -93,6 +108,7 @@ export interface Race {
 export interface SavedRoom {
     race: Race | null;
     nextRaceId: number;
+    chat?: ChatLine[];
 }
 
 export interface RoomStore {
@@ -104,13 +120,15 @@ export interface RoomStore {
  * Room rules:
  * - a connection joins by sending the PIN of one member;
  * - one connection per member: a newer login takes over and the older one is logged out;
- * - signalling and race positions are relayed between members;
+ * - signalling and race positions are relayed between members; chat lines go to everyone and the
+ *   latest ones are kept for whoever logs in later;
  * - once at least two members are ready, a race counts down and starts with them; anyone who
  *   gets ready during the countdown joins it; it ends when all of its players report a result.
  */
 export class RoomCore {
     private race: Race | null = null;
     private nextRaceId = 1;
+    private chat: ChatLine[] = [];
 
     constructor(
         private readonly pins: Readonly<Record<string, MemberId>>,
@@ -125,11 +143,12 @@ export class RoomCore {
         if (saved) {
             this.race = saved.race;
             this.nextRaceId = saved.nextRaceId;
+            this.chat = saved.chat ?? [];
         }
     }
 
     private persist(): void {
-        this.store?.save({ race: this.race, nextRaceId: this.nextRaceId });
+        this.store?.save({ race: this.race, nextRaceId: this.nextRaceId, chat: this.chat });
     }
 
     /** Members with a logged-in connection, in a fixed order. */
@@ -190,6 +209,15 @@ export class RoomCore {
             case 'race-result':
                 this.addResult(me, msg.id, msg.result);
                 break;
+            case 'chat': {
+                const text = String(msg.text ?? '').trim().slice(0, CHAT_MAX_LENGTH);
+                if (!text) break;
+                const line: ChatLine = { from: me, text, at: this.now() };
+                this.chat = [...this.chat, line].slice(-CHAT_HISTORY);
+                this.persist();
+                this.broadcast({ t: 'chat', line });
+                break;
+            }
             default:
                 break;
         }
@@ -214,7 +242,7 @@ export class RoomCore {
         conn.member = member;
         conn.voice = false;
         conn.ready = false;
-        conn.send({ t: 'welcome', you: member, members: this.members(), iceServers: await this.iceServers() });
+        conn.send({ t: 'welcome', you: member, members: this.members(), iceServers: await this.iceServers(), chat: this.chat });
         this.broadcast({ t: 'members', members: this.members() }, conn);
         // Someone dropping out of a race (by being logged out) counts as leaving it.
         if (old && this.racing(member)) this.addResult(member, this.race!.id, LEFT_RESULT);
