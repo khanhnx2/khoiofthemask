@@ -7,7 +7,7 @@
  * peer-to-peer audio connection. The member whose id sorts first makes the offer.
  */
 import {
-    CLOSE_BAD_PIN, CLOSE_KICKED, CHAT_HISTORY, ChatLine, ClientMessage, MemberId, MemberState, RaceInfo, RaceResult, ServerMessage,
+    CLOSE_BAD_PIN, CLOSE_KICKED, CHAT_HISTORY, ChatLine, ClientMessage, MemberId, MemberState, PushSub, RaceInfo, RaceResult, ServerMessage,
 } from '../logic/family-room';
 
 /** Production room address, filled in after the Cloudflare Worker is deployed. */
@@ -16,6 +16,8 @@ const LOCAL_URL = 'ws://localhost:8787/room';
 const PIN_KEY = 'khoi-family-pin';
 /** 'off' once the player turns the mic off; otherwise voice starts on its own after login. */
 const VOICE_KEY = 'khoi-family-voice';
+/** 'on' while this device wants notifications. */
+const PUSH_KEY = 'khoi-family-push';
 
 export interface StorageLike {
     getItem(key: string): string | null;
@@ -54,6 +56,10 @@ export class FamilyLink {
     voiceError = '';
     /** The latest family chat lines, oldest first. */
     chat: ChatLine[] = [];
+    /** Last notification problem to show the player. */
+    pushError = '';
+    /** The server's key for notifications (null: the server does not send any). */
+    private pushKey: string | null = null;
 
     private ws: WebSocket | null = null;
     private retry = 0;
@@ -69,7 +75,61 @@ export class FamilyLink {
             const resume = () => this.peers.forEach((p) => p.resume());
             document.addEventListener('pointerdown', resume, true);
             document.addEventListener('touchend', resume, true);
+            // In the background the player counts as gone: notifications reach them.
+            document.addEventListener('visibilitychange', () => this.send({ t: 'away', on: document.hidden }));
         }
+    }
+
+    /** Notifications are on for this device. */
+    get pushOn(): boolean {
+        return this.storage.getItem(PUSH_KEY) === 'on' && pushAvailable() && Notification.permission === 'granted';
+    }
+
+    /** Turn notifications for this device on (asks the browser's permission) or off. */
+    async setPush(on: boolean): Promise<void> {
+        this.pushError = '';
+        try {
+            if (!on) {
+                const sub = await this.pushSubscription(false);
+                if (sub) this.send({ t: 'push', sub: sub.toJSON() as PushSub, on: false });
+                this.storage.setItem(PUSH_KEY, 'off');
+            } else if (!pushAvailable()) {
+                this.pushError = /iPhone|iPad|iPod/.test(navigator.userAgent)
+                    ? 'Trên iPhone/iPad: thêm game vào Màn hình chính, mở game từ đó rồi bật thông báo.'
+                    : 'Trình duyệt này không hỗ trợ thông báo.';
+            } else if (!this.pushKey) {
+                this.pushError = 'Máy chủ chưa bật thông báo.';
+            } else if (await Notification.requestPermission() !== 'granted') {
+                this.pushError = 'Bạn chưa cho phép thông báo. Hãy cho phép trong cài đặt trình duyệt.';
+            } else {
+                const sub = await this.pushSubscription(true);
+                if (!sub) {
+                    this.pushError = 'Không bật được thông báo ở đây. Hãy mở game đã cài (ứng dụng).';
+                } else {
+                    this.send({ t: 'push', sub: sub.toJSON() as PushSub, on: true });
+                    this.storage.setItem(PUSH_KEY, 'on');
+                }
+            }
+        } catch {
+            this.pushError = 'Không bật được thông báo. Thử lại sau nhé.';
+        }
+        this.listener.changed();
+    }
+
+    /** This device's push subscription for the server's key (made if `create`). */
+    private async pushSubscription(create: boolean): Promise<PushSubscription | null> {
+        if (!pushAvailable()) return null;
+        const reg = await navigator.serviceWorker.getRegistration();
+        if (!reg) return null;
+        let sub = await reg.pushManager.getSubscription();
+        const key = this.pushKey;
+        // Made for another server key (the key was changed): start over with the current one.
+        if (sub && key && !sameBytes(sub.options.applicationServerKey, fromB64url(key))) {
+            await sub.unsubscribe();
+            sub = null;
+        }
+        if (sub || !create || !key) return sub;
+        return reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: fromB64url(key) });
     }
 
     /** How the audio link to another member is doing (null: no link). */
@@ -97,6 +157,12 @@ export class FamilyLink {
     }
 
     logout(): void {
+        // Nobody is logged in here any more: drop this device's subscription (the server
+        // forgets it when the push service reports it gone).
+        if (this.storage.getItem(PUSH_KEY) === 'on') {
+            this.storage.setItem(PUSH_KEY, 'off');
+            void this.pushSubscription(false).then((sub) => sub?.unsubscribe()).catch(() => undefined);
+        }
         this.storage.removeItem(PIN_KEY);
         this.shutdown();
         this.listener.changed();
@@ -194,7 +260,15 @@ export class FamilyLink {
                 this.members = msg.members;
                 this.iceServers = msg.iceServers as RTCIceServer[];
                 this.chat = msg.chat ?? [];
+                this.pushKey = msg.pushKey ?? null;
                 this.retry = 0;
+                if (typeof document !== 'undefined' && document.hidden) this.send({ t: 'away', on: true });
+                // Remind the server of this device (it may be new to this login, or the key changed).
+                if (this.pushOn) {
+                    void this.pushSubscription(true)
+                        .then((sub) => { if (sub) this.send({ t: 'push', sub: sub.toJSON() as PushSub, on: true }); })
+                        .catch(() => undefined);
+                }
                 // Voice is on in the room (lobby included) unless the player turned it off.
                 // This also reopens the mic after a reconnect, since a dropped connection closes it.
                 if (this.voiceOn || this.storage.getItem(VOICE_KEY) !== 'off') void this.setVoice(true);
@@ -258,6 +332,23 @@ export class FamilyLink {
 }
 
 type Signal = { sdp?: RTCSessionDescriptionInit; candidate?: RTCIceCandidateInit };
+
+/** Push needs a service worker, the Push API and notifications (iPhone: only in the installed app). */
+function pushAvailable(): boolean {
+    return typeof navigator !== 'undefined' && 'serviceWorker' in navigator
+        && typeof window !== 'undefined' && 'PushManager' in window && 'Notification' in window;
+}
+
+function fromB64url(text: string): Uint8Array {
+    const bin = atob(text.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (text.length % 4)) % 4));
+    return Uint8Array.from(bin, (c) => c.charCodeAt(0));
+}
+
+function sameBytes(a: ArrayBuffer | null, b: Uint8Array): boolean {
+    if (!a || a.byteLength !== b.length) return false;
+    const x = new Uint8Array(a);
+    return x.every((v, i) => v === b[i]);
+}
 
 /** One peer-to-peer audio connection and the <audio> element that plays the other side. */
 class Peer {

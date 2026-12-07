@@ -3,6 +3,7 @@
  * Shared by the Cloudflare server (which runs RoomCore) and the game (which speaks
  * the same messages). Pure TypeScript: no Cloudflare, browser or cc imports.
  */
+import { HEROES } from './save-data';
 
 /** Room members are the playable heroes. */
 export type MemberId = 'bo' | 'khoi' | 'nguyen';
@@ -61,6 +62,32 @@ export const CHAT_HISTORY = 50;
 /** Longest chat line, in characters. */
 export const CHAT_MAX_LENGTH = 200;
 
+/** A device's push subscription, as the browser's PushSubscription.toJSON() gives it. */
+export interface PushSub {
+    endpoint: string;
+    keys: { p256dh: string; auth: string };
+}
+
+/** A notification for members who are not in the game. */
+export interface PushNote {
+    title: string;
+    body: string;
+    /** Notifications with the same tag replace each other on the device. */
+    tag: 'chat' | 'race' | 'waiting';
+}
+
+/** How the room sends notifications (the server's Web Push sender). */
+export interface RoomPush {
+    /** Public key the browsers subscribe with. */
+    key: string;
+    send(sub: PushSub, note: PushNote): Promise<'ok' | 'gone' | 'error'>;
+}
+
+/** Devices kept per member (phone, tablet, computer...). */
+export const PUSH_DEVICES = 4;
+/** Someone going in and out of the waiting room notifies the others at most this often. */
+export const WAITING_NOTE_MS = 60 * 1000;
+
 export type ClientMessage =
     | { t: 'hello'; pin: string }
     | { t: 'voice'; on: boolean }
@@ -68,10 +95,14 @@ export type ClientMessage =
     | { t: 'signal'; to: MemberId; data: unknown }
     | { t: 'pos'; x: number; y: number }
     | { t: 'race-result'; id: number; result: RaceResult }
-    | { t: 'chat'; text: string };
+    | { t: 'chat'; text: string }
+    /** Turn notifications on or off for this device. */
+    | { t: 'push'; sub: PushSub; on: boolean }
+    /** The game went to the background (or came back): notifications reach it while away. */
+    | { t: 'away'; on: boolean };
 
 export type ServerMessage =
-    | { t: 'welcome'; you: MemberId; members: MemberState[]; iceServers: unknown[]; chat: ChatLine[] }
+    | { t: 'welcome'; you: MemberId; members: MemberState[]; iceServers: unknown[]; chat: ChatLine[]; pushKey: string | null }
     | { t: 'members'; members: MemberState[] }
     | { t: 'bad-pin' }
     | { t: 'kicked' }
@@ -91,6 +122,8 @@ export interface RoomConn {
     member: MemberId | null;
     voice: boolean;
     ready: boolean;
+    /** The game is in the background: the member gets notifications as if they were gone. */
+    away: boolean;
     send(msg: ServerMessage): void;
     close(code: number, reason: string): void;
 }
@@ -109,6 +142,7 @@ export interface SavedRoom {
     race: Race | null;
     nextRaceId: number;
     chat?: ChatLine[];
+    push?: Partial<Record<MemberId, PushSub[]>>;
 }
 
 export interface RoomStore {
@@ -123,12 +157,17 @@ export interface RoomStore {
  * - signalling and race positions are relayed between members; chat lines go to everyone and the
  *   latest ones are kept for whoever logs in later;
  * - once at least two members are ready, a race counts down and starts with them; anyone who
- *   gets ready during the countdown joins it; it ends when all of its players report a result.
+ *   gets ready during the countdown joins it; it ends when all of its players report a result;
+ * - members who are not in the game (or have it in the background) get a notification on the
+ *   devices they turned them on for: a chat line, someone in the waiting room, a race starting.
  */
 export class RoomCore {
     private race: Race | null = null;
     private nextRaceId = 1;
     private chat: ChatLine[] = [];
+    private subs: Partial<Record<MemberId, PushSub[]>> = {};
+    /** When each member last set off a waiting-room notification. */
+    private readonly waitingNoted = new Map<MemberId, number>();
 
     constructor(
         private readonly pins: Readonly<Record<string, MemberId>>,
@@ -137,6 +176,7 @@ export class RoomCore {
         private readonly now: () => number = Date.now,
         private readonly random: () => number = Math.random,
         private readonly store: RoomStore | null = null,
+        private readonly push: RoomPush | null = null,
     ) {
         // The server may sleep during a countdown or a long race: pick up the race where it was.
         const saved = store?.load();
@@ -144,11 +184,12 @@ export class RoomCore {
             this.race = saved.race;
             this.nextRaceId = saved.nextRaceId;
             this.chat = saved.chat ?? [];
+            this.subs = saved.push ?? {};
         }
     }
 
     private persist(): void {
-        this.store?.save({ race: this.race, nextRaceId: this.nextRaceId, chat: this.chat });
+        this.store?.save({ race: this.race, nextRaceId: this.nextRaceId, chat: this.chat, push: this.subs });
     }
 
     /** Members with a logged-in connection, in a fixed order. */
@@ -195,6 +236,8 @@ export class RoomCore {
                 conn.ready = !!msg.on && !this.racing(me);
                 this.broadcastMembers();
                 this.tryStartRace();
+                // Still waiting (no race took them in): call the others to the waiting room.
+                if (conn.ready && !this.liveRace()) this.noteWaiting(me);
                 break;
             case 'signal': {
                 const to = this.find(msg.to);
@@ -216,8 +259,21 @@ export class RoomCore {
                 this.chat = [...this.chat, line].slice(-CHAT_HISTORY);
                 this.persist();
                 this.broadcast({ t: 'chat', line });
+                this.notify({ title: `${memberName(me)} nhắn`, body: text, tag: 'chat' }, [me]);
                 break;
             }
+            case 'push': {
+                const sub = cleanSub(msg.sub);
+                if (!sub) break;
+                // A device belongs to whoever logged in on it last.
+                for (const id of MEMBERS) this.dropSub(id, sub.endpoint);
+                if (msg.on) this.subs[me] = [...(this.subs[me] ?? []), sub].slice(-PUSH_DEVICES);
+                this.persist();
+                break;
+            }
+            case 'away':
+                conn.away = !!msg.on;
+                break;
             default:
                 break;
         }
@@ -242,7 +298,11 @@ export class RoomCore {
         conn.member = member;
         conn.voice = false;
         conn.ready = false;
-        conn.send({ t: 'welcome', you: member, members: this.members(), iceServers: await this.iceServers(), chat: this.chat });
+        conn.away = false;
+        conn.send({
+            t: 'welcome', you: member, members: this.members(), iceServers: await this.iceServers(), chat: this.chat,
+            pushKey: this.push?.key ?? null,
+        });
         this.broadcast({ t: 'members', members: this.members() }, conn);
         // Someone dropping out of a race (by being logged out) counts as leaving it.
         if (old && this.racing(member)) this.addResult(member, this.race!.id, LEFT_RESULT);
@@ -291,6 +351,9 @@ export class RoomCore {
                 startedAt: now,
                 startsAt: now + RACE_COUNTDOWN_MS,
             };
+            const names = this.race.players.map(memberName).join(', ');
+            this.notify({ title: 'Cuộc đua đang diễn ra', body: `${names} đang đua. Vào phòng để đua lượt sau nhé!`, tag: 'race' },
+                this.race.players);
         }
         for (const c of ready) c.ready = false;
         this.persist();
@@ -324,6 +387,49 @@ export class RoomCore {
         this.broadcastMembers(); // who is still racing changed
         if (!this.race) this.tryStartRace(); // others may have got ready meanwhile
     }
+
+    private noteWaiting(member: MemberId): void {
+        const last = this.waitingNoted.get(member);
+        if (last !== undefined && this.now() - last < WAITING_NOTE_MS) return;
+        this.waitingNoted.set(member, this.now());
+        this.notify({ title: 'Phòng chờ', body: `${memberName(member)} đang ở phòng chờ. Vào đua nào!`, tag: 'waiting' }, [member]);
+    }
+
+    /** Send a notification to every device of the members who are not in the game, except `skip`. */
+    private notify(note: PushNote, skip: readonly MemberId[]): void {
+        const push = this.push;
+        if (!push) return;
+        const present = new Set(this.conns().filter((c) => c.member && !c.away).map((c) => c.member));
+        for (const id of MEMBERS) {
+            if (skip.includes(id) || present.has(id)) continue;
+            for (const sub of this.subs[id] ?? []) {
+                void push.send(sub, note).then((outcome) => {
+                    // The browser dropped the subscription (notifications turned off, app removed...).
+                    if (outcome !== 'gone') return;
+                    this.dropSub(id, sub.endpoint);
+                    this.persist();
+                });
+            }
+        }
+    }
+
+    private dropSub(member: MemberId, endpoint: string): void {
+        const list = this.subs[member];
+        if (list) this.subs[member] = list.filter((s) => s.endpoint !== endpoint);
+    }
+}
+
+function memberName(id: MemberId): string {
+    return HEROES.find((h) => h.id === id)?.name ?? id;
+}
+
+/** A subscription from a client, checked: push services are always https. */
+function cleanSub(raw: unknown): PushSub | null {
+    const sub = raw as PushSub | null;
+    const str = (v: unknown, max: number) => typeof v === 'string' && v.length > 0 && v.length <= max;
+    if (!sub || !str(sub.endpoint, 1000) || !sub.endpoint.startsWith('https://')) return null;
+    if (!sub.keys || !str(sub.keys.p256dh, 200) || !str(sub.keys.auth, 100)) return null;
+    return { endpoint: sub.endpoint, keys: { p256dh: sub.keys.p256dh, auth: sub.keys.auth } };
 }
 
 /** Race ranking: highest climb first (ties go to the higher score), dropouts last. */

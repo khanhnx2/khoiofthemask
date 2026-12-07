@@ -141,7 +141,9 @@ export class GameRoot extends Component {
             this.family = this.createFamilyLink();
             this.chatPanel = new ChatPanel((line) => this.chatSpeaker(line), (text) => this.family?.sendChat(text));
         }
-        this.showMenu();
+        // Opened from a notification: go straight to the family room.
+        if (this.family && typeof location !== 'undefined' && location.hash === '#family') this.showFamily();
+        else this.showMenu();
     }
 
     onDestroy(): void {
@@ -763,7 +765,7 @@ export class GameRoot extends Component {
         makeLabel(root, title, 0, top - 70, { size: 52, bold: true });
         makeLabel(root, note, 0, top - 125, { size: 28, color: noteColor });
         this.drawMemberCards(root, f, top - 300);
-        this.drawMicButton(root, f, top - ROOM_MIC);
+        this.drawSwitches(root, f, top - ROOM_MIC);
         this.chatPanel?.open(f.chat);
         return top;
     }
@@ -814,10 +816,14 @@ export class GameRoot extends Component {
         }
     }
 
-    private drawMicButton(root: Node, f: FamilyLink, y: number): void {
-        makeButton(root, f.voiceOn ? 'TẮT MIC' : 'BẬT MIC', 0, y, 440, 90, () => { void f.setVoice(!f.voiceOn); },
+    /** The mic switch and the notifications switch, side by side, with the latest problem above them. */
+    private drawSwitches(root: Node, f: FamilyLink, y: number): void {
+        makeButton(root, f.voiceOn ? 'TẮT MIC' : 'BẬT MIC', -170, y, 300, 90, () => { void f.setVoice(!f.voiceOn); },
             { color: f.voiceOn ? PALETTE.buttonAccent : PALETTE.buttonGood });
-        if (f.voiceError) makeLabel(root, f.voiceError, 0, y + 75, { size: 24, color: PALETTE.spike, width: this.panelWidth - 80 });
+        makeButton(root, f.pushOn ? 'TẮT THÔNG BÁO' : 'BẬT THÔNG BÁO', 170, y, 300, 90, () => { void f.setPush(!f.pushOn); },
+            { color: f.pushOn ? PALETTE.buttonAccent : PALETTE.buttonGood, textSize: 26 });
+        const problem = f.voiceError || f.pushError;
+        if (problem) makeLabel(root, problem, 0, y + 75, { size: 22, color: PALETTE.spike, width: this.panelWidth - 60 });
     }
 
     /** One card per family member: online or not, ready, talking, and whether we hear them. */

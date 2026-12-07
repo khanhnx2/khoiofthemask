@@ -11,6 +11,7 @@ class FakeConn implements RoomConn {
     member: MemberId | null = null;
     voice = false;
     ready = false;
+    away = false;
     inbox: ServerMessage[] = [];
     closed: number | null = null;
     send(msg: ServerMessage): void { this.inbox.push(msg); }
@@ -245,4 +246,117 @@ test('the race ranking puts the highest climb first and dropouts last', () => {
 test('the PINS secret is parsed and unknown member ids are dropped', () => {
     assert.deepEqual(parsePins('{"1":"bo","2":"khoi","3":"mallory"}'), { 1: 'bo', 2: 'khoi' });
     assert.deepEqual(parsePins(undefined), {});
+});
+
+// ---------------------------------------------------------------- notifications
+
+const SUB = (n: number) => ({ endpoint: `https://push.example.com/${n}`, keys: { p256dh: `p${n}`, auth: `a${n}` } });
+
+/** A room with a recording push sender; `gone` endpoints answer as dropped subscriptions. */
+function pushRoom(gone: string[] = []) {
+    const sent: Array<{ to: string; title: string; body: string; tag: string }> = [];
+    const conns: FakeConn[] = [];
+    let t = 1000;
+    let saved: SavedRoom | undefined;
+    const core = new RoomCore(PINS, () => conns.filter((c) => c.closed === null), async () => [], () => t, () => 0.5,
+        { load: () => saved, save: (s) => { saved = s; } },
+        {
+            key: 'PUBLIC-KEY',
+            send: async (sub, note) => {
+                sent.push({ to: sub.endpoint, ...note });
+                return gone.includes(sub.endpoint) ? 'gone' : 'ok';
+            },
+        });
+    const connect = async (pin: string) => {
+        const c = new FakeConn();
+        conns.push(c);
+        await core.onMessage(c, JSON.stringify({ t: 'hello', pin }));
+        return c;
+    };
+    const say = (c: FakeConn, msg: object) => core.onMessage(c, JSON.stringify(msg));
+    const leave = (c: FakeConn) => { c.closed = 1000; core.onClose(c); };
+    return { sent, connect, say, leave, saved: () => saved, tick: (ms: number) => { t += ms; } };
+}
+
+test('the welcome carries the notification key', async () => {
+    const r = pushRoom();
+    const dad = await r.connect('111111');
+    assert.equal(dad.last('welcome')?.pushKey, 'PUBLIC-KEY');
+    const plain = await room().connect('111111');
+    assert.equal(plain.last('welcome')?.pushKey, null, 'no sender configured: no notifications');
+});
+
+test('a chat line notifies members who left the game, not the sender or those playing', async () => {
+    const r = pushRoom();
+    const dad = await r.connect('111111');
+    await r.say(dad, { t: 'push', sub: SUB(1), on: true });
+    const nguyen = await r.connect('333333');
+    await r.say(nguyen, { t: 'push', sub: SUB(3), on: true });
+    r.leave(dad);
+    const khoi = await r.connect('222222');
+    await r.say(khoi, { t: 'push', sub: SUB(2), on: true });
+
+    await r.say(khoi, { t: 'chat', text: 'Bố ơi đua không?' });
+    assert.deepEqual(r.sent, [{ to: SUB(1).endpoint, title: 'Khôi nhắn', body: 'Bố ơi đua không?', tag: 'chat' }]);
+
+    // Nguyên puts the game in the background: now she is notified too.
+    await r.say(nguyen, { t: 'away', on: true });
+    await r.say(khoi, { t: 'chat', text: 'Nguyên ơi' });
+    assert.deepEqual(r.sent.slice(1).map((s) => s.to), [SUB(1).endpoint, SUB(3).endpoint]);
+});
+
+test('getting ready calls absent members to the waiting room, at most once a minute each', async () => {
+    const r = pushRoom();
+    const dad = await r.connect('111111');
+    await r.say(dad, { t: 'push', sub: SUB(1), on: true });
+    r.leave(dad);
+    const khoi = await r.connect('222222');
+    await r.say(khoi, { t: 'ready', on: true });
+    assert.deepEqual(r.sent, [{ to: SUB(1).endpoint, title: 'Phòng chờ', body: 'Khôi đang ở phòng chờ. Vào đua nào!', tag: 'waiting' }]);
+    await r.say(khoi, { t: 'ready', on: false });
+    await r.say(khoi, { t: 'ready', on: true });
+    assert.equal(r.sent.length, 1, 'in and out again right away: no second call');
+    r.tick(61000);
+    await r.say(khoi, { t: 'ready', on: false });
+    await r.say(khoi, { t: 'ready', on: true });
+    assert.equal(r.sent.length, 2);
+});
+
+test('a race starting notifies absent members, not its players', async () => {
+    const r = pushRoom();
+    const nguyen = await r.connect('333333');
+    await r.say(nguyen, { t: 'push', sub: SUB(3), on: true });
+    r.leave(nguyen);
+    const dad = await r.connect('111111');
+    await r.say(dad, { t: 'push', sub: SUB(1), on: true });
+    const khoi = await r.connect('222222');
+    await r.say(dad, { t: 'ready', on: true });
+    await r.say(khoi, { t: 'ready', on: true });
+    const race = r.sent.filter((s) => s.tag === 'race');
+    assert.deepEqual(race, [{ to: SUB(3).endpoint, title: 'Cuộc đua đang diễn ra', body: 'Bố, Khôi đang đua. Vào phòng để đua lượt sau nhé!', tag: 'race' }]);
+    assert.ok(!r.sent.some((s) => s.to === SUB(1).endpoint), 'players are in the game');
+});
+
+test('subscriptions are kept, moved with the device, turned off, and dropped when gone', async () => {
+    const r = pushRoom([SUB(9).endpoint]);
+    const dad = await r.connect('111111');
+    await r.say(dad, { t: 'push', sub: SUB(1), on: true });
+    await r.say(dad, { t: 'push', sub: SUB(9), on: true });
+    await r.say(dad, { t: 'push', sub: { endpoint: 'http://insecure.example/', keys: { p256dh: 'p', auth: 'a' } }, on: true });
+    assert.deepEqual(r.saved()?.push?.bo?.map((s) => s.endpoint), [SUB(1).endpoint, SUB(9).endpoint]);
+
+    // Khôi logs in on Dad's first device: it now belongs to Khôi.
+    const khoi = await r.connect('222222');
+    await r.say(khoi, { t: 'push', sub: SUB(1), on: true });
+    assert.deepEqual(r.saved()?.push?.bo?.map((s) => s.endpoint), [SUB(9).endpoint]);
+    assert.deepEqual(r.saved()?.push?.khoi?.map((s) => s.endpoint), [SUB(1).endpoint]);
+
+    // A gone subscription is forgotten after the push service says so.
+    r.leave(dad);
+    await r.say(khoi, { t: 'chat', text: 'hi' });
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(r.saved()?.push?.bo, []);
+
+    await r.say(khoi, { t: 'push', sub: SUB(1), on: false });
+    assert.deepEqual(r.saved()?.push?.khoi, []);
 });

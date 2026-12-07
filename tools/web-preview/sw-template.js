@@ -24,6 +24,29 @@ self.addEventListener('message', (event) => {
     if (event.data && event.data.type === 'GET_VERSION') event.source.postMessage({ type: 'VERSION', version: VERSION });
 });
 
+// Family room notifications (chat, waiting room, race): the room server sends them while the
+// game is closed or in the background. Tapping one opens the game in the family room.
+self.addEventListener('push', (event) => {
+    let note = {};
+    try { note = event.data ? event.data.json() : {}; } catch (e) { /* keep the default text */ }
+    event.waitUntil(self.registration.showNotification(note.title || 'Khôi & Nguyên', {
+        body: note.body || '',
+        tag: note.tag || 'family',
+        renotify: true,
+        icon: 'icons/icon-192.png',
+        data: { url: new URL('./#family', self.registration.scope).href },
+    }));
+});
+
+self.addEventListener('notificationclick', (event) => {
+    event.notification.close();
+    const url = (event.notification.data && event.notification.data.url) || self.registration.scope;
+    event.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
+        const open = list.find((c) => c.url.startsWith(self.registration.scope));
+        return open ? open.focus() : self.clients.openWindow(url);
+    }));
+});
+
 // Cache first: the game works offline, and stays on one consistent version until updated.
 self.addEventListener('fetch', (event) => {
     const req = event.request;
