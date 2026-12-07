@@ -21,15 +21,16 @@ export const SKINS: readonly LanternSkin[] = [
     { id: 'wisp', name: 'Ma Trơi', price: 600, body: '#4fb3ff', glow: '#e3f6ff' },
 ];
 
-/** Playable characters: Khôi is a boy, Nguyên is a girl. Both play the same; only the look differs. */
+/** Playable characters: Khôi (boy), Nguyên (girl) and Bố (dad). All play the same; only the look differs. */
 export interface Hero {
-    id: 'khoi' | 'nguyen';
+    id: 'khoi' | 'nguyen' | 'bo';
     name: string;
 }
 
 export const HEROES: readonly Hero[] = [
     { id: 'khoi', name: 'Khôi' },
     { id: 'nguyen', name: 'Nguyên' },
+    { id: 'bo', name: 'Bố' },
 ];
 
 interface SaveShape {

@@ -327,17 +327,18 @@ export class GameRoot extends Component {
         makeLabel(root, 'LƯỚT HANG ĐÈN LỒNG', 0, h / 2 - 150, { size: 44, bold: true, color: PALETTE.wallEdge });
         makeLabel(root, 'Chọn nhân vật', 0, h / 2 - 205, { size: 28, color: PALETTE.textDim });
 
-        // Character picker: tap a card to play as Khôi (boy) or Nguyên (girl).
+        // Character picker: tap a card to play as Khôi (boy), Nguyên (girl) or Bố (dad).
+        const cardColor = { khoi: PALETTE.heroBoy, nguyen: PALETTE.heroGirl, bo: PALETTE.heroDad };
         HEROES.forEach((hero, i) => {
             const chosen = this.save.hero.id === hero.id;
-            const color = chosen ? (hero.id === 'nguyen' ? PALETTE.heroGirl : PALETTE.heroBoy) : PALETTE.button;
-            const card = makeButton(root, '', (i === 0 ? -1 : 1) * 150, h / 2 - 400, 260, 300, () => {
+            const color = chosen ? cardColor[hero.id] : PALETTE.button;
+            const card = makeButton(root, '', (i - (HEROES.length - 1) / 2) * 215, h / 2 - 400, 200, 300, () => {
                 if (chosen) return;
                 this.save.selectHero(hero.id);
                 this.showMenu();
             }, { color });
             const art = makeNode('Hero', card).addComponent(Graphics);
-            drawHero(art, hero, 0, 30, 2, hex(skin.body), hex(skin.glow), { glow: chosen ? 1 : 0.35 });
+            drawHero(art, hero, 0, 30, 1.7, hex(skin.body), hex(skin.glow), { glow: chosen ? 1 : 0.35 });
             makeLabel(card, hero.name.toUpperCase(), 0, -105, {
                 size: 40, bold: true, color: chosen ? PALETTE.text : PALETTE.textDim,
             });

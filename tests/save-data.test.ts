@@ -15,6 +15,8 @@ test('the chosen hero is saved, and unknown ids are ignored', () => {
     assert.equal(new SaveData(store).hero.name, 'Nguyên');
     a.selectHero('nobody' as never);
     assert.equal(new SaveData(store).hero.id, 'nguyen');
+    a.selectHero('bo');
+    assert.equal(new SaveData(store).hero.name, 'Bố');
 });
 
 test('progress survives a reload', () => {

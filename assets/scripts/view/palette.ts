@@ -52,6 +52,8 @@ export const PALETTE = {
     blush: hex('#ff8fb1'),
     heroBoy: hex('#3a7bd5'),
     heroGirl: hex('#d64f97'),
+    heroDad: hex('#2f8f5b'),
+    glasses: hex('#f1f5ff'),
     text: hex('#f1f5ff'),
     textDim: hex('#8f9bc4'),
     panel: hex('#121834', 235),

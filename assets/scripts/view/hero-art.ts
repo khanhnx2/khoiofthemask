@@ -14,9 +14,10 @@ export interface HeroPose {
 }
 
 /**
- * Draws a playable lantern character. Both share colors from the equipped skin:
+ * Draws a playable lantern character. All share colors from the equipped skin:
  * Khôi (boy) is a square lantern with bold brows; Nguyên (girl) is a round lantern
- * with a bow, eyelashes and rosy cheeks.
+ * with a bow, eyelashes and rosy cheeks; Bố (dad) is a broad lantern with glasses,
+ * thick brows and a moustache.
  */
 export function drawHero(g: Graphics, hero: Hero, x: number, y: number, scale: number,
     body: Color, glow: Color, pose: HeroPose = {}): void {
@@ -28,6 +29,7 @@ export function drawHero(g: Graphics, hero: Hero, x: number, y: number, scale: n
     const lx = (pose.lookX ?? 0) * 3 * s;
     const ly = (pose.lookY ?? 0) * 3 * s;
     const girl = hero.id === 'nguyen';
+    const dad = hero.id === 'bo';
 
     const halo = pose.glow ?? 1;
     if (halo > 0) {
@@ -48,6 +50,7 @@ export function drawHero(g: Graphics, hero: Hero, x: number, y: number, scale: n
     // Body with a glowing rib down the middle.
     g.fillColor = body;
     if (girl) g.ellipse(x, y, hw * 1.05, hh);
+    else if (dad) g.roundRect(x - hw * 1.12, y - hh, hw * 2.24, hh * 2, 9 * s);
     else g.roundRect(x - hw, y - hh, hw * 2, hh * 2, 14 * s);
     g.fill();
     g.fillColor = withAlpha(glow, 200);
@@ -62,6 +65,9 @@ export function drawHero(g: Graphics, hero: Hero, x: number, y: number, scale: n
     if (girl) {
         g.circle(x - ex + lx, ey, 4.5 * s);
         g.circle(x + ex + lx, ey, 4.5 * s);
+    } else if (dad) {
+        g.circle(x - ex + lx, ey, 3.8 * s);
+        g.circle(x + ex + lx, ey, 3.8 * s);
     } else {
         g.roundRect(x - ex + lx - 3.5 * s, ey - 5.5 * s, 7 * s, 11 * s, 3 * s);
         g.roundRect(x + ex + lx - 3.5 * s, ey - 5.5 * s, 7 * s, 11 * s, 3 * s);
@@ -101,6 +107,41 @@ export function drawHero(g: Graphics, hero: Hero, x: number, y: number, scale: n
         g.fillColor = PALETTE.bowDark;
         g.circle(x, by, 4.5 * s);
         g.fill();
+    } else if (dad) {
+        // Round glasses with a bridge.
+        g.strokeColor = PALETTE.eye;
+        g.lineWidth = Math.max(2, 2.6 * s);
+        g.circle(x - ex + lx, ey, 8 * s);
+        g.circle(x + ex + lx, ey, 8 * s);
+        g.stroke();
+        g.moveTo(x - ex + 8 * s + lx, ey + 1 * s);
+        g.lineTo(x + ex - 8 * s + lx, ey + 1 * s);
+        g.stroke();
+        g.fillColor = withAlpha(PALETTE.glasses, 70);
+        g.circle(x - ex + lx, ey, 7 * s);
+        g.circle(x + ex + lx, ey, 7 * s);
+        g.fill();
+        // Thick, straight brows above the glasses.
+        g.lineWidth = Math.max(2.5, 3.6 * s);
+        g.moveTo(x - ex - 7 * s + lx, ey + 12 * s);
+        g.lineTo(x - ex + 6 * s + lx, ey + 12 * s);
+        g.moveTo(x + ex - 6 * s + lx, ey + 12 * s);
+        g.lineTo(x + ex + 7 * s + lx, ey + 12 * s);
+        g.stroke();
+        // Moustache: two curled halves under the nose.
+        const my = y - 9 * s + ly;
+        g.fillColor = PALETTE.eye;
+        for (const side of [-1, 1]) {
+            const cx = x + lx;
+            g.moveTo(cx, my + 2 * s);
+            g.lineTo(cx + side * 6 * s, my + 4 * s);
+            g.lineTo(cx + side * 12 * s, my + 1 * s);
+            g.lineTo(cx + side * 14 * s, my - 3 * s);
+            g.lineTo(cx + side * 9 * s, my - 2 * s);
+            g.lineTo(cx + side * 4 * s, my - 3 * s);
+            g.close();
+            g.fill();
+        }
     } else {
         // Bold, slightly slanted brows.
         g.strokeColor = PALETTE.eye;
