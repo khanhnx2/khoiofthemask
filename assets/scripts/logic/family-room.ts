@@ -9,6 +9,13 @@ import { HEROES } from './save-data';
 export type MemberId = 'bo' | 'khoi' | 'nguyen';
 export const MEMBERS: readonly MemberId[] = ['bo', 'khoi', 'nguyen'];
 
+/**
+ * Voice chat switch, for the server and the game. Off: no mic button, the server ignores mic
+ * requests and voice signalling (so even older game versions cannot talk) and hands out no
+ * TURN relays, which cost money. Set back to true (and deploy both) to bring voice back.
+ */
+export const VOICE_ENABLED = false;
+
 /** A race starts once this many members are ready. */
 export const RACE_MIN_PLAYERS = 2;
 /** Countdown between the race being set up and the start, so everyone starts together. */
@@ -192,6 +199,7 @@ export class RoomCore {
         private readonly random: () => number = Math.random,
         private readonly store: RoomStore | null = null,
         private readonly push: RoomPush | null = null,
+        private readonly voice: boolean = VOICE_ENABLED,
     ) {
         // The server may sleep during a countdown or a long race: pick up the race where it was.
         const saved = store?.load();
@@ -243,7 +251,8 @@ export class RoomCore {
         if (!me) return; // everything else needs a login
         switch (msg.t) {
             case 'voice':
-                conn.voice = !!msg.on;
+                // Voice switched off: nobody counts as talking, so no game sets up audio links.
+                conn.voice = this.voice && !!msg.on;
                 this.broadcastMembers();
                 break;
             case 'ready':
@@ -255,6 +264,7 @@ export class RoomCore {
                 if (conn.ready && !this.liveRace()) this.noteWaiting(me);
                 break;
             case 'signal': {
+                if (!this.voice) break;
                 const to = this.find(msg.to);
                 if (to && to !== conn) to.send({ t: 'signal', from: me, data: msg.data });
                 break;
@@ -324,7 +334,7 @@ export class RoomCore {
         conn.ready = false;
         conn.away = false;
         conn.send({
-            t: 'welcome', you: member, members: this.members(), iceServers: await this.iceServers(), chat: this.chat,
+            t: 'welcome', you: member, members: this.members(), iceServers: this.voice ? await this.iceServers() : [], chat: this.chat,
             pushKey: this.push?.key ?? null,
         });
         this.broadcast({ t: 'members', members: this.members() }, conn);

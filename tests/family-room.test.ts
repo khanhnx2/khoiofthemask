@@ -21,10 +21,12 @@ class FakeConn implements RoomConn {
     }
 }
 
-function room() {
+/** A room with voice chat on (the rules for when it is switched back on), unless `voice` is false. */
+function room(voice = true) {
     const conns: FakeConn[] = [];
     let t = 1000;
-    const core = new RoomCore(PINS, () => conns.filter((c) => c.closed === null), async () => [{ urls: 'stun:x' }], () => t, () => 0.5);
+    const core = new RoomCore(PINS, () => conns.filter((c) => c.closed === null), async () => [{ urls: 'stun:x' }], () => t, () => 0.5,
+        null, null, voice);
     const connect = async (pin: string) => {
         const c = new FakeConn();
         conns.push(c);
@@ -381,4 +383,15 @@ test('emotes go to the other players of the race only, and only known ones', asy
     assert.equal(dad.last('emote'), undefined, 'outsiders cannot send either');
     await r.say(khoi, { t: 'emote', id: 'not-an-emote' });
     assert.equal(dad.last('emote'), undefined);
+});
+
+test('with voice chat switched off, nobody talks, no signals pass and no relays are handed out', async () => {
+    const r = room(false);
+    const dad = await r.connect('111111');
+    const khoi = await r.connect('222222');
+    assert.deepEqual(dad.last('welcome')?.iceServers, []);
+    await r.say(dad, { t: 'voice', on: true });
+    assert.equal(khoi.last('members')?.members.find((m) => m.id === 'bo')?.voice, false);
+    await r.say(dad, { t: 'signal', to: 'khoi', data: { sdp: 'offer' } });
+    assert.equal(khoi.last('signal'), undefined);
 });

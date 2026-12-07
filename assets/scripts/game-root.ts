@@ -4,7 +4,7 @@ import {
 } from 'cc';
 import { EDITOR } from 'cc/env';
 import { EndlessGenerator } from './logic/endless-generator';
-import { ChatLine, EMOTES, EmoteId, MEMBERS, MemberId, RACE_MIN_PLAYERS, RaceInfo, RaceResult, rankRace } from './logic/family-room';
+import { ChatLine, EMOTES, EmoteId, MEMBERS, MemberId, RACE_MIN_PLAYERS, RaceInfo, RaceResult, VOICE_ENABLED, rankRace } from './logic/family-room';
 import { FamilyLink, familyServerUrl } from './net/family-link';
 import { ChatPanel, ChatSpeaker } from './view/chat-panel';
 import { DeathCause, GameSession, SessionEvent } from './logic/game-session';
@@ -883,9 +883,13 @@ export class GameRoot extends Component {
 
     /** The mic switch and the notifications switch, side by side, with the latest problem above them. */
     private drawSwitches(root: Node, f: FamilyLink, y: number): void {
-        makeButton(root, f.voiceOn ? 'TẮT MIC' : 'BẬT MIC', -170, y, 300, 90, () => { void f.setVoice(!f.voiceOn); },
-            { color: f.voiceOn ? PALETTE.buttonAccent : PALETTE.buttonGood });
-        makeButton(root, f.pushOn ? 'TẮT THÔNG BÁO' : 'BẬT THÔNG BÁO', 170, y, 300, 90, () => { void f.setPush(!f.pushOn); },
+        // With voice chat switched off there is no mic button; notifications take the row alone.
+        if (VOICE_ENABLED) {
+            makeButton(root, f.voiceOn ? 'TẮT MIC' : 'BẬT MIC', -170, y, 300, 90, () => { void f.setVoice(!f.voiceOn); },
+                { color: f.voiceOn ? PALETTE.buttonAccent : PALETTE.buttonGood });
+        }
+        makeButton(root, f.pushOn ? 'TẮT THÔNG BÁO' : 'BẬT THÔNG BÁO', VOICE_ENABLED ? 170 : 0, y, VOICE_ENABLED ? 300 : 440, 90,
+            () => { void f.setPush(!f.pushOn); },
             { color: f.pushOn ? PALETTE.buttonAccent : PALETTE.buttonGood, textSize: 26 });
         const problem = f.voiceError || f.pushError;
         // Centred in the 45-pixel gap between the member cards and the switches.

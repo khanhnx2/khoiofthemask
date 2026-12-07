@@ -7,7 +7,7 @@
  * peer-to-peer audio connection. The member whose id sorts first makes the offer.
  */
 import {
-    CLOSE_BAD_PIN, CLOSE_KICKED, CHAT_HISTORY, ChatLine, ClientMessage, EmoteId, MemberId, MemberState, PushSub, RaceInfo, RaceResult, ServerMessage,
+    CLOSE_BAD_PIN, CLOSE_KICKED, CHAT_HISTORY, ChatLine, ClientMessage, EmoteId, MemberId, MemberState, PushSub, RaceInfo, RaceResult, ServerMessage, VOICE_ENABLED,
 } from '../logic/family-room';
 
 /** Production room address, filled in after the Cloudflare Worker is deployed. */
@@ -201,6 +201,7 @@ export class FamilyLink {
     }
 
     async setVoice(on: boolean): Promise<void> {
+        if (on && !VOICE_ENABLED) return; // voice chat is switched off: never open the mic
         this.voiceError = '';
         this.idleMuted = false;
         if (on && !this.mic) {
