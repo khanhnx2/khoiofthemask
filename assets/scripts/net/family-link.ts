@@ -11,7 +11,7 @@ import {
 } from '../logic/family-room';
 
 /** Production room address, filled in after the Cloudflare Worker is deployed. */
-const PROD_URL = '';
+const PROD_URL = 'wss://khoi-nguyen-room.nguyenkhanhvietnam.workers.dev/room';
 const LOCAL_URL = 'ws://localhost:8787/room';
 const PIN_KEY = 'khoi-family-pin';
 
