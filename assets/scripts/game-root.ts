@@ -247,6 +247,7 @@ export class GameRoot extends Component {
 
     private beginSession(session: GameSession): void {
         this.familyScreen = null;
+        this.family?.noteActivity();
         this.chatPanel?.close();
         this.endSession();
         this.session = session;
@@ -515,6 +516,7 @@ export class GameRoot extends Component {
 
     private screen(name: string, dim = true): Node {
         this.familyScreen = null;
+        this.family?.noteActivity(); // a new screen counts as activity for the idle mic
         // The chat box belongs to the family room screens only.
         if (name !== 'FamilyLobby' && name !== 'FamilyWaiting') this.chatPanel?.close();
         this.uiLayer.destroyAllChildren();
@@ -886,7 +888,8 @@ export class GameRoot extends Component {
         makeButton(root, f.pushOn ? 'TẮT THÔNG BÁO' : 'BẬT THÔNG BÁO', 170, y, 300, 90, () => { void f.setPush(!f.pushOn); },
             { color: f.pushOn ? PALETTE.buttonAccent : PALETTE.buttonGood, textSize: 26 });
         const problem = f.voiceError || f.pushError;
-        if (problem) makeLabel(root, problem, 0, y + 75, { size: 22, color: PALETTE.spike, width: this.panelWidth - 60 });
+        // Centred in the 45-pixel gap between the member cards and the switches.
+        if (problem) makeLabel(root, problem, 0, y + 68, { size: 22, color: PALETTE.spike, width: this.panelWidth - 60 });
     }
 
     /** One card per family member: online or not, ready, talking, and whether we hear them. */

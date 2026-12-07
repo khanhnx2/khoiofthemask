@@ -18,6 +18,9 @@ const PIN_KEY = 'khoi-family-pin';
 const VOICE_KEY = 'khoi-family-voice';
 /** 'on' while this device wants notifications. */
 const PUSH_KEY = 'khoi-family-push';
+/** The mic turns itself off after this long with no tap, key or screen change (voice relays cost money). */
+export const IDLE_MIC_MS = 30 * 60 * 1000;
+const IDLE_CHECK_MS = 30 * 1000;
 
 export interface StorageLike {
     getItem(key: string): string | null;
@@ -62,6 +65,10 @@ export class FamilyLink {
     pushError = '';
     /** The server's key for notifications (null: the server does not send any). */
     private pushKey: string | null = null;
+    /** Last tap, key press or screen change (ms). */
+    private lastActive = Date.now();
+    /** The mic was turned off for being idle: it stays off (reconnects included) until turned on again. */
+    private idleMuted = false;
 
     private ws: WebSocket | null = null;
     private retry = 0;
@@ -79,7 +86,29 @@ export class FamilyLink {
             document.addEventListener('touchend', resume, true);
             // In the background the player counts as gone: notifications reach them.
             document.addEventListener('visibilitychange', () => this.send({ t: 'away', on: document.hidden }));
+            const active = () => this.noteActivity();
+            document.addEventListener('pointerdown', active, true);
+            document.addEventListener('touchstart', active, true);
+            document.addEventListener('keydown', active, true);
+            setInterval(() => this.checkIdle(), IDLE_CHECK_MS);
         }
+    }
+
+    /** The player did something (a tap, a key, a new screen): the idle clock starts again. */
+    noteActivity(): void {
+        this.lastActive = Date.now();
+    }
+
+    /** Nobody touched the game for IDLE_MIC_MS while the mic was on: turn it off to save relay costs. */
+    checkIdle(now = Date.now()): void {
+        if (!this.voiceOn || now - this.lastActive < IDLE_MIC_MS) return;
+        this.idleMuted = true;
+        this.voiceOn = false;
+        this.stopVoice();
+        this.send({ t: 'voice', on: false });
+        this.syncPeers();
+        this.voiceError = 'Mic tự tắt sau 30 phút không thao tác.';
+        this.listener.changed();
     }
 
     /** Notifications are on for this device. */
@@ -153,6 +182,7 @@ export class FamilyLink {
 
     /** Log in with a PIN (remembered on this device until logout or a takeover). */
     login(pin: string): void {
+        this.idleMuted = false;
         this.storage.setItem(PIN_KEY, pin);
         this.retry = 0;
         this.reconnectNow();
@@ -172,6 +202,7 @@ export class FamilyLink {
 
     async setVoice(on: boolean): Promise<void> {
         this.voiceError = '';
+        this.idleMuted = false;
         if (on && !this.mic) {
             try {
                 this.mic = await navigator.mediaDevices.getUserMedia({
@@ -274,7 +305,7 @@ export class FamilyLink {
                 }
                 // Voice is on in the room (lobby included) unless the player turned it off.
                 // This also reopens the mic after a reconnect, since a dropped connection closes it.
-                if (this.voiceOn || this.storage.getItem(VOICE_KEY) !== 'off') void this.setVoice(true);
+                if (!this.idleMuted && (this.voiceOn || this.storage.getItem(VOICE_KEY) !== 'off')) void this.setVoice(true);
                 this.listener.changed();
                 break;
             case 'members':
