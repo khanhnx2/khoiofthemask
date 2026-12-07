@@ -14,6 +14,8 @@ import {
 const PROD_URL = 'wss://khoi-nguyen-room.nguyenkhanhvietnam.workers.dev/room';
 const LOCAL_URL = 'ws://localhost:8787/room';
 const PIN_KEY = 'khoi-family-pin';
+/** 'off' once the player turns the mic off; otherwise voice starts on its own after login. */
+const VOICE_KEY = 'khoi-family-voice';
 
 export interface StorageLike {
     getItem(key: string): string | null;
@@ -99,6 +101,7 @@ export class FamilyLink {
             }
         }
         this.voiceOn = on;
+        this.storage.setItem(VOICE_KEY, on ? 'on' : 'off');
         if (!on) this.stopVoice();
         this.send({ t: 'voice', on });
         this.syncPeers();
@@ -175,8 +178,9 @@ export class FamilyLink {
                 this.members = msg.members;
                 this.iceServers = msg.iceServers as RTCIceServer[];
                 this.retry = 0;
-                // Rejoin voice after a reconnect if the mic was on.
-                if (this.voiceOn) this.send({ t: 'voice', on: true });
+                // Voice is on in the room (lobby included) unless the player turned it off.
+                // This also reopens the mic after a reconnect, since a dropped connection closes it.
+                if (this.voiceOn || this.storage.getItem(VOICE_KEY) !== 'off') void this.setVoice(true);
                 this.listener.changed();
                 break;
             case 'members':

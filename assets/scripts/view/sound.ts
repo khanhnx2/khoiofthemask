@@ -14,6 +14,8 @@ const ALL: Array<MusicName | SfxName> = [
 ];
 
 const MUSIC_VOLUME = 0.45;
+/** Share of the music volume kept during a family race. */
+const QUIET_MUSIC = 0.3;
 /** Fireflies are collected in quick bursts; cap how often their blip plays. */
 const FIREFLY_GAP = 0.05;
 
@@ -57,7 +59,9 @@ export class Sound {
         this.time += dt;
     }
 
-    playMusic(name: MusicName): void {
+    /** quiet: softer music, so voices can be heard over it (family races). */
+    playMusic(name: MusicName, quiet = false): void {
+        this.music.volume = quiet ? MUSIC_VOLUME * QUIET_MUSIC : MUSIC_VOLUME;
         if (this.wantedMusic === name && this.music.playing) return;
         this.wantedMusic = name;
         this.startMusic();

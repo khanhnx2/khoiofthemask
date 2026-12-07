@@ -219,7 +219,7 @@ export class GameRoot extends Component {
         this.buildHud();
         // In a race, swipes only count once the countdown is over.
         this.input.enabled = !this.race;
-        this.sound.playMusic('music-game');
+        this.sound.playMusic('music-game', !!this.race);
     }
 
     private playEventSound(e: SessionEvent): void {

@@ -611,10 +611,18 @@ export class AudioClip {
 export class AudioSource extends Component {
     clip: AudioClip | null = null;
     loop = false;
-    volume = 1;
+    private vol = 1;
     private current: AudioBufferSourceNode | null = null;
+    private currentGain: GainNode | null = null;
 
     get playing(): boolean { return this.current !== null; }
+
+    /** Like Cocos, changing the volume also affects the sound that is already playing. */
+    get volume(): number { return this.vol; }
+    set volume(v: number) {
+        this.vol = v;
+        if (this.currentGain) this.currentGain.gain.value = v;
+    }
 
     play(): void {
         this.stop();
@@ -629,6 +637,7 @@ export class AudioSource extends Component {
         src.onended = () => { if (this.current === src) this.current = null; };
         src.start();
         this.current = src;
+        this.currentGain = gain;
     }
 
     stop(): void {
