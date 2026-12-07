@@ -4,6 +4,8 @@ import {
 } from 'cc';
 import { EDITOR } from 'cc/env';
 import { EndlessGenerator } from './logic/endless-generator';
+import { MemberId, RaceInfo, RaceResult, rankRace } from './logic/family-room';
+import { FamilyLink, familyServerUrl } from './net/family-link';
 import { DeathCause, GameSession, SessionEvent } from './logic/game-session';
 import { parseLevel } from './logic/level-parser';
 import { LEVEL_COUNT, getLevel, levelSummary } from './logic/levels';
@@ -39,6 +41,24 @@ const DEATH_TEXT: Record<DeathCause, (name: string) => string> = {
     chaser: (n) => `Rắn đen đã đuổi kịp ${n}!`,
 };
 
+/** A family race in progress on this device. */
+interface RaceState {
+    info: RaceInfo;
+    /** Seconds left before the start; the cave is shown but nobody can move yet. */
+    countdown: number;
+    countLabel: Label | null;
+    ghosts: Map<MemberId, { x: number; y: number }>;
+    results: Partial<Record<MemberId, RaceResult>>;
+    over: boolean;
+    reported: boolean;
+    posTimer: number;
+}
+
+/** Seconds between position updates sent to the other racers. */
+const RACE_POS_INTERVAL = 0.1;
+
+type FamilyScreen = 'pin' | 'lobby' | 'race-wait';
+
 interface Hud {
     left: Label;
     center: Label;
@@ -73,6 +93,14 @@ export class GameRoot extends Component {
     private deathCause: DeathCause = 'spike';
     private hudCache = '';
 
+    /** Family room link (web builds only). */
+    private family: FamilyLink | null = null;
+    /** Which family screen is open, so presence changes can redraw it. */
+    private familyScreen: FamilyScreen | null = null;
+    private pinEntry = '';
+    private pinError = '';
+    private race: RaceState | null = null;
+
     onLoad(): void {
         this.setupResolution();
         const t = this.node.getComponent(UITransform) ?? this.node.addComponent(UITransform);
@@ -86,6 +114,7 @@ export class GameRoot extends Component {
         this.input = new SwipeInput((dir) => this.onSwipe(dir));
         this.sound = new Sound(makeNode('Audio', this.node), this.save.soundOn);
         setButtonClickHook(() => this.sound.play('sfx-click', 0.6));
+        if (FamilyLink.supported()) this.family = this.createFamilyLink();
         this.showMenu();
     }
 
@@ -98,9 +127,13 @@ export class GameRoot extends Component {
         const s = this.session;
         const v = this.worldView;
         if (!s || !v) return;
-        if (!this.paused) {
+        const race = this.race;
+        if (race && race.countdown > 0) {
+            this.tickCountdown(race, dt);
+        } else if (!this.paused) {
             // Clamp the step so a hitch never teleports the player through a wall check.
             s.update(Math.min(dt, 1 / 20));
+            if (race) this.tickRace(race, s, v, dt);
             for (const e of s.events) {
                 v.handle(e);
                 this.playEventSound(e);
@@ -175,12 +208,14 @@ export class GameRoot extends Component {
 
     private beginSession(session: GameSession): void {
         this.endSession();
+        this.familyScreen = null;
         this.session = session;
         this.worldView = new WorldView(this.gameLayer, session, this.save.hero, this.save.skin, this.width, this.height);
         this.paused = false;
         this.endTimer = null;
         this.buildHud();
-        this.input.enabled = true;
+        // In a race, swipes only count once the countdown is over.
+        this.input.enabled = !this.race;
         this.sound.playMusic('music-game');
     }
 
@@ -252,7 +287,9 @@ export class GameRoot extends Component {
         const s = this.session;
         if (!s) return;
         this.save.addCoins(s.coins);
-        if (s.mode === 'endless') {
+        if (this.race) {
+            this.finishRace(this.race, s);
+        } else if (s.mode === 'endless') {
             const isBest = this.save.recordEndless(s.score, s.height);
             this.showEndlessResult(s, isBest);
         } else if (s.state === 'won') {
@@ -279,7 +316,8 @@ export class GameRoot extends Component {
             right: makeLabel(this.hudLayer, '', half - 190, top, { size: 30, bold: true, color: PALETTE.coin }),
             status: makeLabel(this.hudLayer, '', 0, top - 76, { size: 26, bold: true, color: PALETTE.shield }),
         };
-        makeButton(this.hudLayer, 'II', half - 56, top, 72, 72, () => this.setPaused(true), { textSize: 30 });
+        // No pausing in a race: the others keep running.
+        if (!this.race) makeButton(this.hudLayer, 'II', half - 56, top, 72, 72, () => this.setPaused(true), { textSize: 30 });
     }
 
     private refreshHud(): void {
@@ -315,6 +353,7 @@ export class GameRoot extends Component {
     // ---------------------------------------------------------------- screens
 
     private screen(name: string, dim = true): Node {
+        this.familyScreen = null;
         this.uiLayer.destroyAllChildren();
         return makeOverlay(this.uiLayer, name, this.width, this.height, dim ? withAlpha(PALETTE.backgroundDeep, 225) : null);
     }
@@ -344,10 +383,13 @@ export class GameRoot extends Component {
             });
         });
 
-        const y0 = -100;
-        makeButton(root, 'CHƠI THEO MÀN', 0, y0, 440, 100, () => this.showLevelSelect(), { color: PALETTE.buttonAccent });
-        makeButton(root, 'VÔ TẬN', 0, y0 - 130, 440, 100, () => this.startEndless(), { color: PALETTE.buttonGood });
-        makeButton(root, 'ĐÈN LỒNG', 0, y0 - 260, 440, 100, () => this.showShop());
+        const y0 = -60;
+        makeButton(root, 'CHƠI THEO MÀN', 0, y0, 440, 90, () => this.showLevelSelect(), { color: PALETTE.buttonAccent });
+        makeButton(root, 'VÔ TẬN', 0, y0 - 110, 440, 90, () => this.startEndless(), { color: PALETTE.buttonGood });
+        makeButton(root, 'ĐÈN LỒNG', 0, y0 - 220, 440, 90, () => this.showShop());
+        if (this.family) {
+            makeButton(root, 'GIA ĐÌNH', 0, y0 - 330, 440, 90, () => this.showFamily(), { color: PALETTE.heroDad });
+        }
         this.soundToggle(root, this.panelWidth / 2 - 95, h / 2 - 60);
         this.sound.playMusic('music-menu');
 
@@ -357,10 +399,11 @@ export class GameRoot extends Component {
             { size: 24, color: PALETTE.textDim });
     }
 
-    private showLevelSelect(): void {
+    /** Level select; in race mode, tapping a level starts a family race on it. */
+    private showLevelSelect(raceMode = false): void {
         const root = this.screen('LevelSelect');
         const h = this.height;
-        makeLabel(root, 'CHỌN MÀN', 0, h / 2 - 140, { size: 60, bold: true });
+        makeLabel(root, raceMode ? 'CHỌN MÀN ĐUA' : 'CHỌN MÀN', 0, h / 2 - 140, { size: 60, bold: true });
         let total = 0;
         for (let i = 0; i < LEVEL_COUNT; i++) total += this.save.starsFor(i);
         makeLabel(root, `${total} / ${LEVEL_COUNT * 3} ★`, 0, h / 2 - 210, { size: 30, color: PALETTE.star });
@@ -382,17 +425,21 @@ export class GameRoot extends Component {
             const y = startY - Math.floor(j / cols) * (bh + gap);
             const locked = i > this.save.unlocked;
             const text = locked ? `${i + 1}\nKHÓA` : `${i + 1}\n${starText(this.save.starsFor(i))}`;
-            makeButton(root, text, x, y, bw, bh, () => this.startLevel(i), {
+            const pick = raceMode ? () => { this.family?.startRace(i); this.showLobby(); } : () => this.startLevel(i);
+            makeButton(root, text, x, y, bw, bh, pick, {
                 disabled: locked, textSize: 30, color: levelSummary(i).dark ? hex('#3b2a66') : PALETTE.button,
             });
         }
         const pagerY = -h / 2 + 230;
-        const turn = (to: number) => { this.levelPage = to; this.showLevelSelect(); };
+        const turn = (to: number) => { this.levelPage = to; this.showLevelSelect(raceMode); };
         makeButton(root, '◀', -230, pagerY, 120, 90, () => turn(page - 1), { disabled: page === 0 });
         makeLabel(root, `Màn ${first + 1}–${Math.min(LEVEL_COUNT, first + LEVELS_PER_PAGE)}`, 0, pagerY,
             { size: 32, bold: true });
         makeButton(root, '▶', 230, pagerY, 120, 90, () => turn(page + 1), { disabled: page === pages - 1 });
-        makeButton(root, 'QUAY LẠI', 0, -h / 2 + 110, 300, 90, () => { this.levelPage = null; this.showMenu(); });
+        makeButton(root, 'QUAY LẠI', 0, -h / 2 + 110, 300, 90, () => {
+            this.levelPage = null;
+            if (raceMode) this.showLobby(); else this.showMenu();
+        });
     }
 
     private showShop(): void {
@@ -488,6 +535,229 @@ export class GameRoot extends Component {
             { size: 32, bold: true, color: isBest ? PALETTE.star : PALETTE.textDim });
         makeButton(root, 'CHƠI LẠI', 0, -140, 400, 100, () => this.startEndless(), { color: PALETTE.buttonGood });
         makeButton(root, 'MENU', 0, -265, 400, 100, () => this.showMenu());
+    }
+
+    // ---------------------------------------------------------------- family room
+
+    private createFamilyLink(): FamilyLink {
+        return new FamilyLink(familyServerUrl(), sys.localStorage, {
+            changed: () => {
+                const f = this.family;
+                if (!f) return;
+                // Logging in as a member also plays as that member's hero.
+                if (f.me && this.save.hero.id !== f.me) this.save.selectHero(f.me);
+                if (this.familyScreen === 'pin' && f.loggedIn) this.showLobby();
+                else if (this.familyScreen === 'lobby') this.showLobby();
+            },
+            kicked: () => this.onKicked(),
+            badPin: () => {
+                this.pinError = 'Sai mã PIN, hãy thử lại.';
+                this.pinEntry = '';
+                if (this.familyScreen === 'pin') this.showPinPad();
+            },
+            race: (info) => this.startRace(info),
+            pos: (from, x, y) => { this.race?.ghosts.set(from, { x, y }); },
+            raceResult: (from, result) => {
+                if (!this.race) return;
+                this.race.results[from] = result;
+                if (this.familyScreen === 'race-wait') this.showRaceWait();
+            },
+            raceOver: (id, results) => {
+                const race = this.race;
+                if (!race || race.info.id !== id) return;
+                race.results = results;
+                race.over = true;
+                if (this.familyScreen === 'race-wait') this.showRaceWait();
+            },
+        });
+    }
+
+    private showFamily(): void {
+        const f = this.family;
+        if (!f) return;
+        if (f.loggedIn || (f.savedPin && f.state === 'connecting')) this.showLobby();
+        else this.showPinPad();
+    }
+
+    /** Six-digit PIN keypad (the PIN is each member's birthday). */
+    private showPinPad(): void {
+        this.endSession();
+        const root = this.screen('FamilyPin');
+        this.familyScreen = 'pin';
+        const h = this.height;
+        makeLabel(root, 'GIA ĐÌNH', 0, h / 2 - 140, { size: 60, bold: true });
+        makeLabel(root, 'Nhập mã PIN 6 số của bạn', 0, h / 2 - 210, { size: 28, color: PALETTE.textDim });
+        const dots = Array.from({ length: 6 }, (_, i) => (i < this.pinEntry.length ? '●' : '○')).join(' ');
+        makeLabel(root, dots, 0, h / 2 - 290, { size: 54, bold: true, color: PALETTE.firefly });
+        const connecting = this.family?.state === 'connecting';
+        const note = connecting ? 'Đang kết nối...' : this.pinError;
+        makeLabel(root, note, 0, h / 2 - 360, { size: 28, color: connecting ? PALETTE.textDim : PALETTE.spike });
+
+        const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '←', '0', 'XÓA'];
+        const bw = 170;
+        const bh = 110;
+        const gap = 20;
+        const top = h / 2 - 460;
+        keys.forEach((key, i) => {
+            const x = (i % 3 - 1) * (bw + gap);
+            const y = top - Math.floor(i / 3) * (bh + gap);
+            makeButton(root, key, x, y, bw, bh, () => this.pressPin(key), { textSize: key.length > 1 ? 30 : 48 });
+        });
+        makeButton(root, 'QUAY LẠI', 0, -h / 2 + 110, 300, 90, () => this.showMenu());
+    }
+
+    private pressPin(key: string): void {
+        if (key === '←') this.pinEntry = this.pinEntry.slice(0, -1);
+        else if (key === 'XÓA') this.pinEntry = '';
+        else if (this.pinEntry.length < 6) this.pinEntry += key;
+        this.pinError = '';
+        if (this.pinEntry.length === 6) {
+            const pin = this.pinEntry;
+            this.pinEntry = '';
+            this.family?.login(pin);
+        }
+        this.showPinPad();
+    }
+
+    /** Who is online, the mic switch, and the race button. */
+    private showLobby(): void {
+        const f = this.family;
+        if (!f) return;
+        this.endSession();
+        const root = this.screen('FamilyLobby');
+        this.familyScreen = 'lobby';
+        const h = this.height;
+        const skin = this.save.skin;
+        makeLabel(root, 'GIA ĐÌNH', 0, h / 2 - 140, { size: 60, bold: true });
+        if (!f.loggedIn) {
+            makeLabel(root, f.savedPin ? 'Đang kết nối...' : 'Chưa đăng nhập', 0, h / 2 - 210, { size: 30, color: PALETTE.textDim });
+            makeButton(root, 'ĐĂNG XUẤT', 0, -h / 2 + 230, 300, 90, () => { f.logout(); this.showPinPad(); });
+            makeButton(root, 'QUAY LẠI', 0, -h / 2 + 110, 300, 90, () => this.showMenu());
+            return;
+        }
+        makeLabel(root, `Bạn là ${this.save.hero.name}`, 0, h / 2 - 210, { size: 30, color: PALETTE.textDim });
+
+        const cardColor = { khoi: PALETTE.heroBoy, nguyen: PALETTE.heroGirl, bo: PALETTE.heroDad };
+        HEROES.forEach((hero, i) => {
+            const member = f.members.find((m) => m.id === hero.id);
+            const card = makeButton(root, '', (i - (HEROES.length - 1) / 2) * 215, h / 2 - 420, 200, 300, () => undefined,
+                { color: member ? cardColor[hero.id] : PALETTE.button });
+            const art = makeNode('Hero', card).addComponent(Graphics);
+            drawHero(art, hero, 0, 45, 1.5, hex(skin.body), hex(skin.glow), { glow: member ? 1 : 0.2 });
+            makeLabel(card, hero.name.toUpperCase(), 0, -70, { size: 34, bold: true, color: member ? PALETTE.text : PALETTE.textDim });
+            const status = !member ? 'VẮNG' : member.voice ? 'ĐANG NÓI' : 'ONLINE';
+            makeLabel(card, status, 0, -115, { size: 22, bold: true, color: member ? PALETTE.firefly : PALETTE.textDim });
+        });
+
+        const y0 = -80;
+        makeButton(root, f.voiceOn ? 'TẮT MIC' : 'BẬT MIC', 0, y0, 440, 90, () => { void f.setVoice(!f.voiceOn); },
+            { color: f.voiceOn ? PALETTE.buttonAccent : PALETTE.buttonGood });
+        if (f.voiceError) makeLabel(root, f.voiceError, 0, y0 + 75, { size: 24, color: PALETTE.spike, width: this.panelWidth - 80 });
+        makeButton(root, 'ĐUA 3 NGƯỜI', 0, y0 - 110, 440, 90, () => this.showLevelSelect(true), { color: PALETTE.buttonAccent });
+        makeLabel(root, 'Mọi người đang online sẽ cùng đua một màn.', 0, y0 - 180, { size: 24, color: PALETTE.textDim });
+        makeButton(root, 'ĐĂNG XUẤT', 0, y0 - 260, 300, 80, () => { f.logout(); this.showPinPad(); });
+        makeButton(root, 'MENU', 0, -h / 2 + 110, 300, 90, () => this.showMenu());
+    }
+
+    /** Everyone online gets this at the same moment: same level, same seed, same countdown. */
+    private startRace(info: RaceInfo): void {
+        if (this.race && this.race.info.id === info.id) return;
+        const def = getLevel(info.level);
+        this.levelIndex = info.level;
+        this.race = {
+            info, countdown: info.startsIn / 1000, countLabel: null, ghosts: new Map(), results: {},
+            over: false, reported: false, posTimer: 0,
+        };
+        this.beginSession(new GameSession(parseLevel(def), {
+            mode: 'level', darknessSpeed: def.darkness ?? 0, snakeEvery: def.snakes ?? DEFAULT_SNAKE_EVERY,
+            progress: info.level / Math.max(1, LEVEL_COUNT - 1), seed: info.seed,
+        }));
+        this.race.countLabel = makeLabel(this.hudLayer, '', 0, 120, { size: 180, bold: true, color: PALETTE.firefly });
+        this.flashText(`ĐUA • Màn ${info.level + 1}: ${def.name}`, 'Ai tới lối ra trước sẽ thắng!');
+    }
+
+    private tickCountdown(race: RaceState, dt: number): void {
+        race.countdown -= dt;
+        if (race.countdown > 0) {
+            if (race.countLabel) race.countLabel.string = String(Math.ceil(race.countdown));
+            return;
+        }
+        race.countLabel?.node.destroy();
+        race.countLabel = null;
+        this.input.enabled = true;
+        this.flashText('CHẠY!');
+    }
+
+    /** Share our position and show where the others are. */
+    private tickRace(race: RaceState, s: GameSession, v: WorldView, dt: number): void {
+        const me = this.family?.me;
+        race.posTimer -= dt;
+        if (race.posTimer <= 0 && !s.isOver) {
+            race.posTimer = RACE_POS_INTERVAL;
+            this.family?.sendPos(s.player.x, s.player.y);
+        }
+        const ghosts: Array<{ hero: typeof HEROES[number]; x: number; y: number }> = [];
+        race.ghosts.forEach((p, id) => {
+            const hero = HEROES.find((h) => h.id === id);
+            if (hero && id !== me && !race.results[id]) ghosts.push({ hero, x: p.x, y: p.y });
+        });
+        v.setGhosts(ghosts);
+    }
+
+    private finishRace(race: RaceState, s: GameSession): void {
+        if (s.state === 'won') this.save.recordLevel(this.levelIndex, s.stars, LEVEL_COUNT);
+        if (!race.reported) {
+            race.reported = true;
+            const result: RaceResult = { won: s.state === 'won', time: Math.round(s.time * 10) / 10, stars: s.stars };
+            const me = this.family?.me;
+            if (me && !race.results[me]) race.results[me] = result;
+            this.family?.sendResult(race.info.id, result);
+        }
+        this.showRaceWait();
+    }
+
+    /** Waiting for the others, then the ranking. */
+    private showRaceWait(): void {
+        const race = this.race;
+        if (!race) return;
+        this.uiLayer.destroyAllChildren();
+        this.familyScreen = 'race-wait';
+        const root = this.resultPanel(race.over ? 'KẾT QUẢ ĐUA' : 'ĐANG CHỜ...', PALETTE.exit);
+        const ranked = rankRace(race.results);
+        const waiting = race.info.players.filter((id) => !race.results[id]);
+        const name = (id: MemberId) => HEROES.find((h) => h.id === id)?.name ?? id;
+        let y = 200;
+        ranked.forEach((entry, i) => {
+            const r = entry.result;
+            const text = r.won ? `${i + 1}. ${name(entry.id)}   ${r.time.toFixed(1)} s   ${starText(r.stars)}` : `${name(entry.id)}   không về đích`;
+            makeLabel(root, text, 0, y, { size: 34, bold: r.won && i === 0, color: r.won ? PALETTE.text : PALETTE.textDim });
+            y -= 70;
+        });
+        for (const id of waiting) {
+            makeLabel(root, `${name(id)}   đang chạy...`, 0, y, { size: 30, color: PALETTE.textDim });
+            y -= 70;
+        }
+        if (race.over && this.family?.loggedIn) {
+            makeButton(root, 'ĐUA LẠI', 0, -170, 400, 100, () => this.family?.startRace(race.info.level), { color: PALETTE.buttonGood });
+        }
+        makeButton(root, 'VỀ PHÒNG', 0, -300, 400, 100, () => { this.race = null; this.showLobby(); });
+    }
+
+    /** Someone logged in with this member's PIN on another device: this one is logged out. */
+    private onKicked(): void {
+        const inRace = !!this.race;
+        this.race = null;
+        if (this.session && !inRace && this.familyScreen === null) {
+            this.flashText('Đã thoát phòng gia đình', 'Mã của bạn vừa đăng nhập ở máy khác.');
+            return;
+        }
+        this.endSession();
+        const root = this.screen('FamilyKicked');
+        makeLabel(root, 'ĐÃ ĐĂNG XUẤT', 0, 200, { size: 54, bold: true, color: PALETTE.spike });
+        makeLabel(root, 'Mã của bạn vừa đăng nhập ở máy khác, nên máy này đã thoát khỏi phòng gia đình.', 0, 80,
+            { size: 30, width: this.panelWidth - 120 });
+        makeButton(root, 'ĐĂNG NHẬP LẠI', 0, -80, 400, 100, () => this.showPinPad(), { color: PALETTE.buttonGood });
+        makeButton(root, 'MENU', 0, -210, 400, 100, () => this.showMenu());
     }
 }
 

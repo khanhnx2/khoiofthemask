@@ -41,6 +41,8 @@ export class WorldView {
     private readonly glowColor: Color;
     private readonly hero: Hero;
     private particles: Particle[] = [];
+    /** Other players in a race, drawn as ghosts. */
+    private ghosts: Array<{ hero: Hero; x: number; y: number }> = [];
     private camY: number;
     private time = 0;
     private squash = 0;
@@ -67,6 +69,10 @@ export class WorldView {
 
     destroy(): void {
         this.root.destroy();
+    }
+
+    setGhosts(ghosts: Array<{ hero: Hero; x: number; y: number }>): void {
+        this.ghosts = ghosts;
     }
 
     /** React to simulation events with effects. */
@@ -392,6 +398,12 @@ export class WorldView {
         }
 
         this.drawChaser(g, frozen);
+        // Other racers: see-through, a little smaller, drawn under the player.
+        for (const ghost of this.ghosts) {
+            if (ghost.y < y0 - 1 || ghost.y > y1 + 1) continue;
+            drawHero(g, ghost.hero, this.cx(ghost.x), this.cy(ghost.y), 0.85,
+                withAlpha(this.bodyColor, 110), withAlpha(this.glowColor, 70), { glow: 0.4 });
+        }
         if (s.state !== 'dead') this.drawPlayer(g);
 
         if (frozen) {

@@ -18,3 +18,7 @@ tools/web-preview/www/sw.js
 
 # Local editor/agent settings
 .claude/
+
+# Family room server: local secrets and wrangler state
+server/.dev.vars
+server/.wrangler/

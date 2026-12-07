@@ -1,0 +1,17 @@
+# Cloudflare Worker for the family room. Deploy from this folder: npx wrangler deploy
+name = "khoi-nguyen-room"
+main = "src/worker.ts"
+compatibility_date = "2025-06-01"
+
+[vars]
+# Sites allowed to open the room (the game on GitHub Pages and the local preview).
+ALLOWED_ORIGINS = "https://khanhnx2.github.io,http://localhost:8723"
+
+[[durable_objects.bindings]]
+name = "ROOM"
+class_name = "FamilyRoom"
+
+# The Workers Free plan only supports SQLite-backed Durable Objects.
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["FamilyRoom"]
