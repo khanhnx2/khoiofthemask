@@ -360,3 +360,25 @@ test('subscriptions are kept, moved with the device, turned off, and dropped whe
     await r.say(khoi, { t: 'push', sub: SUB(1), on: false });
     assert.deepEqual(r.saved()?.push?.khoi, []);
 });
+
+test('emotes go to the other players of the race only, and only known ones', async () => {
+    const r = room();
+    const dad = await r.connect('111111');
+    const khoi = await r.connect('222222');
+    const nguyen = await r.connect('333333');
+    await r.say(dad, { t: 'emote', id: 'hello' });
+    assert.equal(khoi.last('emote'), undefined, 'no race: nothing to react to');
+
+    await r.say(dad, { t: 'ready', on: true });
+    await r.say(khoi, { t: 'ready', on: true });
+    r.tick(9000); // too late for Nguyên to join
+    await r.say(nguyen, { t: 'ready', on: true });
+    await r.say(dad, { t: 'emote', id: 'yahoo' });
+    assert.deepEqual(khoi.last('emote'), { t: 'emote', from: 'bo', id: 'yahoo' });
+    assert.equal(dad.last('emote'), undefined, 'not echoed to the sender');
+    assert.equal(nguyen.last('emote'), undefined, 'not in this race');
+    await r.say(nguyen, { t: 'emote', id: 'grr' });
+    assert.equal(dad.last('emote'), undefined, 'outsiders cannot send either');
+    await r.say(khoi, { t: 'emote', id: 'not-an-emote' });
+    assert.equal(dad.last('emote'), undefined);
+});

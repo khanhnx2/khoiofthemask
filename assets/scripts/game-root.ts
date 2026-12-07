@@ -4,7 +4,7 @@ import {
 } from 'cc';
 import { EDITOR } from 'cc/env';
 import { EndlessGenerator } from './logic/endless-generator';
-import { ChatLine, MEMBERS, MemberId, RACE_MIN_PLAYERS, RaceInfo, RaceResult, rankRace } from './logic/family-room';
+import { ChatLine, EMOTES, EmoteId, MEMBERS, MemberId, RACE_MIN_PLAYERS, RaceInfo, RaceResult, rankRace } from './logic/family-room';
 import { FamilyLink, familyServerUrl } from './net/family-link';
 import { ChatPanel, ChatSpeaker } from './view/chat-panel';
 import { DeathCause, GameSession, SessionEvent } from './logic/game-session';
@@ -65,6 +65,10 @@ interface RaceState {
     boardKey: string;
     /** Square windows on the cave around each other racer. */
     views: Array<{ id: MemberId; g: Graphics; label: Label }>;
+    /** The reaction bubble on show for each racer (a newer one replaces it). */
+    bubbles: Map<MemberId, Node>;
+    /** Seconds before this player can send another reaction. */
+    emoteWait: number;
     results: Partial<Record<MemberId, RaceResult>>;
     over: boolean;
     reported: boolean;
@@ -75,6 +79,10 @@ interface RaceState {
 const RACE_POS_INTERVAL = 0.1;
 /** Side of each opponent's square view, in design pixels. */
 const OPPONENT_SQUARE = 170;
+/** Pause between two reactions from the same player, so a bubble can be read. */
+const EMOTE_COOLDOWN = 1;
+/** How long a reaction bubble stays up before fading. */
+const EMOTE_SHOW = 2.2;
 
 type FamilyScreen = 'pin' | 'lobby' | 'waiting' | 'race-wait';
 
@@ -372,6 +380,60 @@ export class GameRoot extends Component {
             const label = makeLabel(this.hudLayer, '', cx, cy - OPPONENT_SQUARE / 2 - 22, { size: 22, bold: true });
             return { id, g, label };
         });
+        race.bubbles = new Map();
+
+        // Quick reactions along the bottom edge (a tap, not a swipe, so they do not move the hero).
+        const size = 80;
+        const gap = Math.min(8, (this.panelWidth - 20 - EMOTES.length * size) / (EMOTES.length - 1));
+        const by = -this.height / 2 + 64;
+        EMOTES.forEach((emote, i) => {
+            const bx = (i - (EMOTES.length - 1) / 2) * (size + gap);
+            makeButton(this.hudLayer, emote.icon, bx, by, size, size, () => this.sendEmote(race, emote.id), { textSize: 40 });
+        });
+    }
+
+    private sendEmote(race: RaceState, id: EmoteId): void {
+        const me = this.family?.me;
+        if (!me || race.emoteWait > 0) return;
+        race.emoteWait = EMOTE_COOLDOWN;
+        this.family?.sendEmote(id);
+        this.showEmote(race, me, id);
+    }
+
+    /** A reaction bubble: over the sender's square, or above the reaction bar for our own. */
+    private showEmote(race: RaceState, from: MemberId, id: EmoteId): void {
+        const emote = EMOTES.find((e) => e.id === id);
+        if (!emote) return;
+        let x = 0;
+        let y = -this.height / 2 + 190;
+        if (from !== this.family?.me) {
+            const view = race.views.find((v) => v.id === from);
+            if (!view) return;
+            x = view.label.node.position.x;
+            y = view.label.node.position.y + 22 + OPPONENT_SQUARE / 2;
+        }
+        race.bubbles.get(from)?.destroy();
+        const node = makeNode(`Emote-${from}`, this.hudLayer);
+        node.setPosition(x, y);
+        const bg = node.addComponent(Graphics);
+        bg.fillColor = withAlpha(PALETTE.backgroundDeep, 235);
+        bg.roundRect(-80, -50, 160, 100, 20);
+        bg.fill();
+        bg.strokeColor = PALETTE.firefly;
+        bg.lineWidth = 3;
+        bg.roundRect(-80, -50, 160, 100, 20);
+        bg.stroke();
+        makeLabel(node, emote.icon, 0, 14, { size: 46 });
+        const name = from === this.family?.me ? 'Bạn' : HEROES.find((h) => h.id === from)?.name ?? from;
+        makeLabel(node, `${name}: ${emote.text}`, 0, -30, { size: 20, bold: true, color: PALETTE.firefly });
+        race.bubbles.set(from, node);
+        const opacity = node.addComponent(UIOpacity);
+        tween(opacity).delay(EMOTE_SHOW).to(0.4, { opacity: 0 }).call(() => {
+            if (race.bubbles.get(from) !== node) return; // already replaced (and destroyed)
+            race.bubbles.delete(from);
+            node.destroy();
+        }).start();
+        this.sound.play('sfx-click', 0.5);
     }
 
     /** Redraw the opponents' squares from their latest positions. */
@@ -682,6 +744,7 @@ export class GameRoot extends Component {
             },
             // Lines that come in during a race show up when the room opens again (from f.chat).
             chat: (line) => this.chatPanel?.add(line),
+            emote: (from, id) => { if (this.race && this.hud) this.showEmote(this.race, from, id); },
         });
     }
 
@@ -854,7 +917,7 @@ export class GameRoot extends Component {
         if (this.race && this.race.info.id === info.id) { this.race.info = info; return; }
         this.race = {
             info, countdown: info.startsIn / 1000, countLabel: null, ghosts: new Map(), heights: new Map(), results: {},
-            board: [], boardKey: '', views: [],
+            board: [], boardKey: '', views: [], bubbles: new Map(), emoteWait: 0,
             over: false, reported: false, posTimer: 0,
         };
         this.beginSession(this.endlessSession(info.seed));
@@ -879,6 +942,7 @@ export class GameRoot extends Component {
     /** Share our position and show where the others are. */
     private tickRace(race: RaceState, s: GameSession, v: WorldView, dt: number): void {
         const me = this.family?.me;
+        race.emoteWait = Math.max(0, race.emoteWait - dt);
         race.posTimer -= dt;
         if (race.posTimer <= 0 && !s.isOver) {
             race.posTimer = RACE_POS_INTERVAL;

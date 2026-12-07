@@ -7,7 +7,7 @@
  * peer-to-peer audio connection. The member whose id sorts first makes the offer.
  */
 import {
-    CLOSE_BAD_PIN, CLOSE_KICKED, CHAT_HISTORY, ChatLine, ClientMessage, MemberId, MemberState, PushSub, RaceInfo, RaceResult, ServerMessage,
+    CLOSE_BAD_PIN, CLOSE_KICKED, CHAT_HISTORY, ChatLine, ClientMessage, EmoteId, MemberId, MemberState, PushSub, RaceInfo, RaceResult, ServerMessage,
 } from '../logic/family-room';
 
 /** Production room address, filled in after the Cloudflare Worker is deployed. */
@@ -37,6 +37,8 @@ export interface FamilyListener {
     raceOver(id: number, results: Partial<Record<MemberId, RaceResult>>): void;
     /** A new chat line (the history arrives with the login and is in FamilyLink.chat). */
     chat(line: ChatLine): void;
+    /** Another racer sent a quick reaction. */
+    emote(from: MemberId, id: EmoteId): void;
 }
 
 export type LinkState = 'offline' | 'connecting' | 'online';
@@ -195,6 +197,7 @@ export class FamilyLink {
     sendPos(x: number, y: number): void { this.send({ t: 'pos', x: Math.round(x * 100) / 100, y: Math.round(y * 100) / 100 }); }
     sendResult(id: number, result: RaceResult): void { this.send({ t: 'race-result', id, result }); }
     sendChat(text: string): void { this.send({ t: 'chat', text }); }
+    sendEmote(id: EmoteId): void { this.send({ t: 'emote', id }); }
 
     // ---------------------------------------------------------------- connection
 
@@ -286,6 +289,7 @@ export class FamilyLink {
             case 'pos': this.listener.pos(msg.from, msg.x, msg.y); break;
             case 'race-result': this.listener.raceResult(msg.from, msg.result); break;
             case 'race-over': this.listener.raceOver(msg.id, msg.results); break;
+            case 'emote': this.listener.emote(msg.from, msg.id); break;
             case 'chat':
                 this.chat = [...this.chat, msg.line].slice(-CHAT_HISTORY);
                 this.listener.chat(msg.line);

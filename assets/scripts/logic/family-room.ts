@@ -62,6 +62,19 @@ export const CHAT_HISTORY = 50;
 /** Longest chat line, in characters. */
 export const CHAT_MAX_LENGTH = 200;
 
+/** Quick reactions racers send each other during a race. */
+export const EMOTES = [
+    { id: 'ok', icon: '👌', text: 'OK' },
+    { id: 'hello', icon: '👋', text: 'Hello' },
+    { id: 'yahoo', icon: '🎉', text: 'Yahoo!' },
+    { id: 'grr', icon: '😠', text: 'Grừ!' },
+    { id: 'scare', icon: '😱', text: 'Sợ quá!' },
+    { id: 'haha', icon: '😂', text: 'Haha' },
+    { id: 'go', icon: '💪', text: 'Cố lên!' },
+    { id: 'wow', icon: '😮', text: 'Wow!' },
+] as const;
+export type EmoteId = typeof EMOTES[number]['id'];
+
 /** A device's push subscription, as the browser's PushSubscription.toJSON() gives it. */
 export interface PushSub {
     endpoint: string;
@@ -96,6 +109,7 @@ export type ClientMessage =
     | { t: 'pos'; x: number; y: number }
     | { t: 'race-result'; id: number; result: RaceResult }
     | { t: 'chat'; text: string }
+    | { t: 'emote'; id: EmoteId }
     /** Turn notifications on or off for this device. */
     | { t: 'push'; sub: PushSub; on: boolean }
     /** The game went to the background (or came back): notifications reach it while away. */
@@ -111,7 +125,8 @@ export type ServerMessage =
     | { t: 'pos'; from: MemberId; x: number; y: number }
     | { t: 'race-result'; from: MemberId; result: RaceResult }
     | { t: 'race-over'; id: number; results: Partial<Record<MemberId, RaceResult>> }
-    | { t: 'chat'; line: ChatLine };
+    | { t: 'chat'; line: ChatLine }
+    | { t: 'emote'; from: MemberId; id: EmoteId };
 
 /** Close codes the client reacts to. */
 export const CLOSE_BAD_PIN = 4001;
@@ -252,6 +267,15 @@ export class RoomCore {
             case 'race-result':
                 this.addResult(me, msg.id, msg.result);
                 break;
+            case 'emote': {
+                // Between the players of the race going on (those already out may still react).
+                const race = this.liveRace();
+                if (!race || !race.players.includes(me) || !EMOTES.some((e) => e.id === msg.id)) break;
+                for (const c of this.conns()) {
+                    if (c !== conn && c.member && race.players.includes(c.member)) c.send({ t: 'emote', from: me, id: msg.id });
+                }
+                break;
+            }
             case 'chat': {
                 const text = String(msg.text ?? '').trim().slice(0, CHAT_MAX_LENGTH);
                 if (!text) break;
