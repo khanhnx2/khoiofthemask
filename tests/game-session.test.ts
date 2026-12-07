@@ -76,6 +76,14 @@ test('darkness only rises after the first move and kills an idle player', () => 
     assert.equal(s.state, 'dead');
 });
 
+test('start() lets the darkness rise without a first move (race countdown)', () => {
+    const s = session(['###', '# #', '# #', '#P#', '###'], 2);
+    s.start();
+    assert.equal(s.state, 'playing');
+    run(s, 6);
+    assert.equal(s.state, 'dead');
+});
+
 test('freeze stops the darkness', () => {
     const s = session(['####', '#  #', '#F #', '#P #', '####'], 3);
     s.move(Dir.Up);

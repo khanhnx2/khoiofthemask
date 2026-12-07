@@ -28,7 +28,7 @@ Game arcade dọc cho điện thoại, làm bằng **Cocos Creator 3.8**. Bạn 
 | Chơi theo màn | 1000 màn, chia trang 20 màn. Qua màn để mở màn tiếp theo, mỗi màn có 3 sao. Màn 1–8 làm tay; màn 9–1000 được sinh tự động, càng về sau hang càng cao, càng nhiều dơi, tên, Bóng Tối, rắn và bom (từ màn 30), rắn cũng chạy nhanh hơn. |
 | Vô tận | Hang sinh ngẫu nhiên, càng lên cao càng nhiều dơi và tên. Bóng Tối tăng tốc dần. |
 | Đèn Lồng | Cửa hàng 5 màu đèn, mua bằng xu. |
-| Gia Đình | Phòng riêng cho Bố, Khôi và Nguyên: nói chuyện bằng giọng nói và đua cùng một màn. Chỉ có trên bản web. |
+| Gia Đình | Phòng riêng cho Bố, Khôi và Nguyên: nói chuyện bằng giọng nói và đua Vô Tận cùng nhau. Chỉ có trên bản web. |
 
 Tiến trình (xu, sao, kỷ lục, đèn đã mua) được lưu trong `localStorage`.
 
@@ -37,7 +37,7 @@ Tiến trình (xu, sao, kỷ lục, đèn đã mua) được lưu trong `localSt
 - **Đăng nhập:** bấm **GIA ĐÌNH** rồi nhập mã PIN 6 số của mình. Mỗi người một mã, và mã quyết định bạn là ai (nhân vật tự chuyển theo). Máy nhớ mã cho lần sau; bấm **ĐĂNG XUẤT** để quên mã.
 - **Một người, một máy:** nếu cùng một mã đăng nhập ở máy thứ hai, máy trước bị đăng xuất ngay (thoát voice, thoát cuộc đua) và hiện thông báo "ĐÃ ĐĂNG XUẤT".
 - **Voice chat:** bấm **BẬT MIC** (lần đầu trình duyệt hỏi quyền dùng micro). Những ai cùng bật mic sẽ nghe nhau, kể cả khi đang chơi. Thẻ nhân vật ghi VẮNG / ONLINE / ĐANG NÓI.
-- **Đua 3 người:** bấm **ĐUA 3 NGƯỜI** rồi chọn màn. Mọi người đang online được đưa vào cùng màn đó, cùng một hạt giống ngẫu nhiên, đếm ngược 4 giây rồi xuất phát. Người khác hiện thành bóng mờ. Trong lúc đua không có nút tạm dừng. Ai tới lối ra sớm nhất thì thắng; bảng kết quả xếp người về đích theo thời gian, rồi tới người không về đích.
+- **Đua Vô Tận:** bấm **SẴN SÀNG ĐUA** (bấm lại để hủy; rời phòng về menu cũng hủy). Khi có ít nhất 2 người sẵn sàng, những người đó được đưa vào cùng một hang Vô Tận (cùng hạt giống ngẫu nhiên) và đếm ngược 10 giây. Ai bấm sẵn sàng khi còn ít nhất 2 giây đếm ngược vẫn được vào cùng cuộc đua; muộn hơn thì chờ cuộc sau. Hết đếm ngược, Bóng Tối bắt đầu dâng ngay, kể cả khi chưa vuốt. Người khác hiện thành bóng mờ, không có nút tạm dừng. Ai leo cao nhất thắng (bằng mét thì xét điểm), người rời cuộc đua xếp cuối. **ĐUA LẠI** đưa bạn về phòng ở trạng thái sẵn sàng.
 - **Máy chủ:** một Cloudflare Worker với Durable Object trong thư mục [server/](../server) (gói miễn phí). Nó chỉ chuyển tín hiệu và thông tin cuộc đua; âm thanh đi thẳng giữa các máy (WebRTC), khi mạng chặn thì qua TURN của Cloudflare. Luật của phòng nằm trong [family-room.ts](../assets/scripts/logic/family-room.ts) và có test.
 - **Mã PIN không nằm trong code** (repo công khai). Chúng chỉ được lưu dưới dạng biến bí mật `PINS` trên Cloudflare, dạng JSON `{"<mã>": "bo" | "khoi" | "nguyen", ...}`.
 

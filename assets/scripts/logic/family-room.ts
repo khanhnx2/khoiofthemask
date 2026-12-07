@@ -8,14 +8,18 @@
 export type MemberId = 'bo' | 'khoi' | 'nguyen';
 export const MEMBERS: readonly MemberId[] = ['bo', 'khoi', 'nguyen'];
 
-/** Seconds of countdown between "race!" and the start, so everyone starts together. */
-export const RACE_COUNTDOWN_MS = 4000;
-/** A race that nobody finishes in this time ends anyway. */
-export const RACE_MAX_MS = 6 * 60 * 1000;
+/** A race starts once this many members are ready. */
+export const RACE_MIN_PLAYERS = 2;
+/** Countdown between the race being set up and the start, so everyone starts together. */
+export const RACE_COUNTDOWN_MS = 10000;
+/** Someone who gets ready during the countdown still joins if at least this much is left. */
+export const RACE_JOIN_MIN_MS = 2000;
+/** An endless race still running after this long no longer blocks a new one. */
+export const RACE_MAX_MS = 30 * 60 * 1000;
 
+/** A race is an endless run on the same cave (same seed) for everyone. */
 export interface RaceInfo {
     id: number;
-    level: number;
     seed: number;
     /** Milliseconds from when the client receives this message until the start. */
     startsIn: number;
@@ -23,22 +27,30 @@ export interface RaceInfo {
 }
 
 export interface RaceResult {
-    won: boolean;
-    /** Seconds from the start to the exit (or to the end of the run). */
+    /** Metres climbed before the run ended. */
+    height: number;
+    score: number;
+    /** Seconds survived. */
     time: number;
-    stars: number;
+    /** True when the player dropped out (closed the game or was logged out). */
+    left: boolean;
 }
+
+/** The result recorded for someone who drops out of a race. */
+const LEFT_RESULT: RaceResult = { height: 0, score: 0, time: 0, left: true };
 
 export interface MemberState {
     id: MemberId;
     voice: boolean;
+    /** Pressed "ready" and waiting for a race. */
+    ready: boolean;
 }
 
 export type ClientMessage =
     | { t: 'hello'; pin: string }
     | { t: 'voice'; on: boolean }
+    | { t: 'ready'; on: boolean }
     | { t: 'signal'; to: MemberId; data: unknown }
-    | { t: 'race-start'; level: number }
     | { t: 'pos'; x: number; y: number }
     | { t: 'race-result'; id: number; result: RaceResult };
 
@@ -61,17 +73,18 @@ export const CLOSE_KICKED = 4002;
 export interface RoomConn {
     member: MemberId | null;
     voice: boolean;
+    ready: boolean;
     send(msg: ServerMessage): void;
     close(code: number, reason: string): void;
 }
 
 interface Race {
     id: number;
-    level: number;
     seed: number;
     players: MemberId[];
     results: Partial<Record<MemberId, RaceResult>>;
     startedAt: number;
+    startsAt: number;
 }
 
 /**
@@ -79,7 +92,8 @@ interface Race {
  * - a connection joins by sending the PIN of one member;
  * - one connection per member: a newer login takes over and the older one is logged out;
  * - signalling and race positions are relayed between members;
- * - a race includes everyone online when it starts and ends when all of them report a result.
+ * - once at least two members are ready, a race counts down and starts with them; anyone who
+ *   gets ready during the countdown joins it; it ends when all of its players report a result.
  */
 export class RoomCore {
     private race: Race | null = null;
@@ -96,8 +110,10 @@ export class RoomCore {
     /** Members with a logged-in connection, in a fixed order. */
     members(): MemberState[] {
         const online = this.conns().filter((c) => c.member);
-        return MEMBERS.filter((id) => online.some((c) => c.member === id))
-            .map((id) => ({ id, voice: online.some((c) => c.member === id && c.voice) }));
+        return MEMBERS.flatMap((id) => {
+            const c = online.find((o) => o.member === id);
+            return c ? [{ id, voice: c.voice, ready: c.ready }] : [];
+        });
     }
 
     private find(member: MemberId): RoomConn | undefined {
@@ -106,6 +122,10 @@ export class RoomCore {
 
     private broadcast(msg: ServerMessage, except?: RoomConn): void {
         for (const c of this.conns()) if (c.member && c !== except) c.send(msg);
+    }
+
+    private broadcastMembers(): void {
+        this.broadcast({ t: 'members', members: this.members() });
     }
 
     async onMessage(conn: RoomConn, raw: string): Promise<void> {
@@ -124,16 +144,19 @@ export class RoomCore {
         switch (msg.t) {
             case 'voice':
                 conn.voice = !!msg.on;
-                this.broadcast({ t: 'members', members: this.members() });
+                this.broadcastMembers();
+                break;
+            case 'ready':
+                // Already in a race that has not ended for them: nothing to get ready for.
+                conn.ready = !!msg.on && !this.racing(me);
+                this.broadcastMembers();
+                this.tryStartRace();
                 break;
             case 'signal': {
                 const to = this.find(msg.to);
                 if (to && to !== conn) to.send({ t: 'signal', from: me, data: msg.data });
                 break;
             }
-            case 'race-start':
-                this.startRace(Math.max(0, Math.floor(Number(msg.level) || 0)));
-                break;
             case 'pos':
                 if (this.race && this.race.players.includes(me)) {
                     this.broadcast({ t: 'pos', from: me, x: Number(msg.x), y: Number(msg.y) }, conn);
@@ -159,68 +182,101 @@ export class RoomCore {
         if (old && old !== conn) {
             old.member = null;
             old.voice = false;
+            old.ready = false;
             old.send({ t: 'kicked' });
             old.close(CLOSE_KICKED, 'logged in elsewhere');
         }
         conn.member = member;
         conn.voice = false;
+        conn.ready = false;
         conn.send({ t: 'welcome', you: member, members: this.members(), iceServers: await this.iceServers() });
         this.broadcast({ t: 'members', members: this.members() }, conn);
-        // Someone dropping out of a race (by being logged out) counts as not finishing.
-        if (old && this.race?.players.includes(member) && !this.race.results[member]) {
-            this.addResult(member, this.race.id, { won: false, time: 0, stars: 0 });
-        }
+        // Someone dropping out of a race (by being logged out) counts as leaving it.
+        if (old && this.racing(member)) this.addResult(member, this.race!.id, LEFT_RESULT);
     }
 
     onClose(conn: RoomConn): void {
         const me = conn.member;
         conn.member = null;
         conn.voice = false;
+        conn.ready = false;
         if (!me) return;
-        this.broadcast({ t: 'members', members: this.members() });
-        if (this.race?.players.includes(me) && !this.race.results[me]) {
-            this.addResult(me, this.race.id, { won: false, time: 0, stars: 0 });
-        }
+        this.broadcastMembers();
+        if (this.racing(me)) this.addResult(me, this.race!.id, LEFT_RESULT);
     }
 
-    private startRace(level: number): void {
-        if (this.race && this.now() - this.race.startedAt < RACE_MAX_MS) return; // one race at a time
-        const players = this.members().map((m) => m.id);
-        if (players.length === 0) return;
-        this.race = {
-            id: this.nextRaceId++,
-            level,
-            seed: Math.floor(this.random() * 1e9),
-            players,
-            results: {},
-            startedAt: this.now(),
+    /** The current race, unless it has run so long that it no longer blocks a new one. */
+    private liveRace(): Race | null {
+        return this.race && this.now() - this.race.startedAt < RACE_MAX_MS ? this.race : null;
+    }
+
+    /** In the current race and not finished yet. */
+    private racing(member: MemberId): boolean {
+        const race = this.liveRace();
+        return !!race && race.players.includes(member) && !race.results[member];
+    }
+
+    /** Start a race once enough members are ready, or add late arrivals during its countdown. */
+    private tryStartRace(): void {
+        const ready = this.conns().filter((c) => c.member && c.ready);
+        const race = this.liveRace();
+        if (race) {
+            if (race.startsAt - this.now() < RACE_JOIN_MIN_MS) return;
+            const joining = ready.filter((c) => !race.players.includes(c.member!));
+            if (joining.length === 0) return;
+            const ids = [...race.players, ...joining.map((c) => c.member!)];
+            race.players = MEMBERS.filter((id) => ids.includes(id));
+        } else {
+            if (ready.length < RACE_MIN_PLAYERS) return;
+            const ids = ready.map((c) => c.member!);
+            const now = this.now();
+            this.race = {
+                id: this.nextRaceId++,
+                seed: Math.floor(this.random() * 1e9),
+                players: MEMBERS.filter((id) => ids.includes(id)),
+                results: {},
+                startedAt: now,
+                startsAt: now + RACE_COUNTDOWN_MS,
+            };
+        }
+        for (const c of ready) c.ready = false;
+        this.sendRace();
+        this.broadcastMembers();
+    }
+
+    /** Tell every player about the race (again, when someone joins the countdown). */
+    private sendRace(): void {
+        const race = this.race!;
+        const info: RaceInfo = {
+            id: race.id, seed: race.seed, startsIn: Math.max(0, race.startsAt - this.now()), players: race.players,
         };
-        const { id, seed } = this.race;
-        this.broadcast({ t: 'race', race: { id, level, seed, startsIn: RACE_COUNTDOWN_MS, players } });
+        for (const c of this.conns()) if (c.member && race.players.includes(c.member)) c.send({ t: 'race', race: info });
     }
 
     private addResult(member: MemberId, id: number, result: RaceResult): void {
         const race = this.race;
         if (!race || race.id !== id || !race.players.includes(member) || race.results[member]) return;
+        const num = (v: unknown) => Math.max(0, Number(v) || 0);
         const clean: RaceResult = {
-            won: !!result?.won, time: Math.max(0, Number(result?.time) || 0), stars: Math.max(0, Math.min(3, Number(result?.stars) || 0)),
+            height: num(result?.height), score: num(result?.score), time: num(result?.time), left: !!result?.left,
         };
         race.results[member] = clean;
         this.broadcast({ t: 'race-result', from: member, result: clean });
         if (race.players.every((p) => race.results[p])) {
             this.broadcast({ t: 'race-over', id: race.id, results: race.results });
             this.race = null;
+            this.tryStartRace(); // others may have got ready meanwhile
         }
     }
 }
 
-/** Race ranking: finishers by time, then everyone who did not reach the exit. */
+/** Race ranking: highest climb first (ties go to the higher score), dropouts last. */
 export function rankRace(results: Partial<Record<MemberId, RaceResult>>): Array<{ id: MemberId; result: RaceResult }> {
     return MEMBERS.filter((id) => results[id])
         .map((id) => ({ id, result: results[id]! }))
         .sort((a, b) => {
-            if (a.result.won !== b.result.won) return a.result.won ? -1 : 1;
-            return a.result.won ? a.result.time - b.result.time : b.result.time - a.result.time;
+            if (a.result.left !== b.result.left) return a.result.left ? 1 : -1;
+            return b.result.height - a.result.height || b.result.score - a.result.score;
         });
 }
 

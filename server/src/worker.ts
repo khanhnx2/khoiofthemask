@@ -39,6 +39,7 @@ export default {
 interface Attachment {
     member: MemberId | null;
     voice: boolean;
+    ready: boolean;
 }
 
 /**
@@ -62,7 +63,7 @@ export class FamilyRoom extends DurableObject<Env> {
     async fetch(): Promise<Response> {
         const pair = new WebSocketPair();
         const [client, server] = Object.values(pair);
-        server.serializeAttachment({ member: null, voice: false } satisfies Attachment);
+        server.serializeAttachment({ member: null, voice: false, ready: false } satisfies Attachment);
         this.ctx.acceptWebSocket(server);
         return new Response(null, { status: 101, webSocket: client });
     }
@@ -84,13 +85,15 @@ export class FamilyRoom extends DurableObject<Env> {
     private wrap(ws: WebSocket): RoomConn {
         let conn = this.wrappers.get(ws);
         if (conn) return conn;
-        const read = (): Attachment => (ws.deserializeAttachment() as Attachment | null) ?? { member: null, voice: false };
+        const read = (): Attachment => (ws.deserializeAttachment() as Attachment | null) ?? { member: null, voice: false, ready: false };
         const write = (patch: Partial<Attachment>) => ws.serializeAttachment({ ...read(), ...patch });
         conn = {
             get member() { return read().member; },
             set member(member: MemberId | null) { write({ member }); },
             get voice() { return read().voice; },
             set voice(voice: boolean) { write({ voice }); },
+            get ready() { return !!read().ready; },
+            set ready(ready: boolean) { write({ ready }); },
             send(msg: ServerMessage) {
                 try { ws.send(JSON.stringify(msg)); } catch { /* socket already closing */ }
             },

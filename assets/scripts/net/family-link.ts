@@ -105,7 +105,9 @@ export class FamilyLink {
         this.listener.changed();
     }
 
-    startRace(level: number): void { this.send({ t: 'race-start', level }); }
+    /** Whether the server has us down as ready for the next race. */
+    get ready(): boolean { return !!this.members.find((m) => m.id === this.me)?.ready; }
+    setReady(on: boolean): void { this.send({ t: 'ready', on }); }
     sendPos(x: number, y: number): void { this.send({ t: 'pos', x: Math.round(x * 100) / 100, y: Math.round(y * 100) / 100 }); }
     sendResult(id: number, result: RaceResult): void { this.send({ t: 'race-result', id, result }); }
 

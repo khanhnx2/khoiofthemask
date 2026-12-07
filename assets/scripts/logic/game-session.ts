@@ -207,11 +207,16 @@ export class GameSession {
         this.maxY = Math.max(this.maxY, this.player.cellY);
     }
 
+    /** Starts the run without waiting for the first slide (a race starts on the countdown). */
+    start(): void {
+        if (this.state === 'ready') this.state = 'playing';
+    }
+
     private startSlide(dir: Dir): void {
         const p = this.player;
         const slide = computeSlide(this.world.grid, p.cellX, p.cellY, dir);
         if (slide.cells.length === 0) return;
-        if (this.state === 'ready') this.state = 'playing';
+        this.start();
         p.begin(dir, slide.cells);
         this.events.push({ type: 'slideStart', dir });
     }
