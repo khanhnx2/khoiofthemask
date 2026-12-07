@@ -1,28 +1,30 @@
 /**
- * Generates levels 9..100 into assets/scripts/logic/levels-generated.ts.
- * Usage: npm run levels:generate   (run from the project root)
+ * Builds the generated levels (9 and up) on demand from their level number.
  *
  * Each level is a climbing cave carved by the endless cave generator with a fixed seed,
  * cut at the top of its guaranteed route (where the exit goes). Size and hazards grow
- * with the level number; darkness, snakes and bombs join in later. Every level is checked with
- * the BFS solver (the exit and all 3 stars reachable without touching spikes).
+ * with the level number; darkness, snakes and bombs join in later. The same number always
+ * gives the same level, and every one is checked with the BFS solver (the exit and all
+ * 3 stars reachable without touching spikes).
  */
-import * as fs from 'fs';
-import * as path from 'path';
-import { EndlessGenerator } from '../../assets/scripts/logic/endless-generator';
-import { LevelDef, parseLevel } from '../../assets/scripts/logic/level-parser';
-import { Rng } from '../../assets/scripts/logic/rng';
-import { analyzeReachability } from '../../assets/scripts/logic/solver';
-import { Item, Tile } from '../../assets/scripts/logic/types';
+import { EndlessGenerator } from './endless-generator';
+import { LevelDef, parseLevel } from './level-parser';
+import { Rng } from './rng';
+import { analyzeReachability } from './solver';
+import { Item, Tile } from './types';
 
-const FIRST = 9;
-const LAST = 100;
+/** First generated level number (1-based); levels before it are hand-made. */
+export const FIRST_GENERATED = 9;
+/** The difficulty curve ramps up to this level, then keeps growing slowly to the last level. */
+const RAMP_END = 100;
+export const LAST_LEVEL = 1000;
 
 const PLACES = ['Hang', 'Động', 'Vực', 'Suối', 'Hầm', 'Khe', 'Đèo', 'Giếng'];
 const MOODS = [
     'Rêu Xanh', 'Gió Lạnh', 'Đá Ngầm', 'Pha Lê', 'Ánh Trăng', 'Sương Mù', 'Thạch Nhũ',
     'Dơi Đêm', 'Lửa Đỏ', 'Nấm Phát Sáng', 'Mạch Vàng', 'Tiếng Vọng', 'Bão Cát',
 ];
+const NAME_CYCLE = PLACES.length * MOODS.length;
 
 const ITEM_CHAR: Record<number, string> = {
     [Item.Firefly]: '.', [Item.Coin]: 'c', [Item.Star]: '*',
@@ -33,7 +35,7 @@ const TILE_CHAR: Partial<Record<Tile, string>> = {
     [Tile.DartUp]: 'U', [Tile.DartDown]: 'D', [Tile.DartLeft]: 'L', [Tile.DartRight]: 'R',
 };
 
-interface Plan {
+export interface LevelPlan {
     rows: number;
     difficulty: number;
     darkness?: number;
@@ -42,23 +44,35 @@ interface Plan {
     hint?: string;
 }
 
-/** Difficulty curve for level n (9..100). */
-function plan(n: number): Plan {
-    const t = (n - FIRST) / (LAST - FIRST);
-    const p: Plan = { rows: Math.round(22 + 48 * t), difficulty: 0.15 + 0.85 * t, bombs: n >= 30 };
-    if (n >= 15 && n % 3 !== 0) p.darkness = Math.round((0.4 + 0.5 * t) * 100) / 100;
-    if (n >= 24 && (n % 2 === 0 || n >= 60)) p.snakes = Math.round(12 - 6 * t);
-    if (n === FIRST) p.hint = 'Hang mới mở! Càng về sau hang càng cao và càng nhiều bẫy.';
+/** Name of generated level n; names repeat every NAME_CYCLE levels, so later rounds get a number. */
+export function generatedLevelName(n: number): string {
+    const name = `${PLACES[n % PLACES.length]} ${MOODS[Math.floor(n / PLACES.length) % MOODS.length]}`;
+    return n < NAME_CYCLE ? name : `${name} ${Math.floor(n / NAME_CYCLE) + 1}`;
+}
+
+/** Difficulty curve for generated level n (FIRST_GENERATED..LAST_LEVEL). */
+export function planLevel(n: number): LevelPlan {
+    const t = Math.min(1, (n - FIRST_GENERATED) / (RAMP_END - FIRST_GENERATED));
+    // Past the ramp: caves keep getting taller, darker and busier, slowly.
+    const u = Math.max(0, (n - RAMP_END) / (LAST_LEVEL - RAMP_END));
+    const p: LevelPlan = {
+        rows: Math.round(22 + 48 * t + 30 * u), difficulty: 0.15 + 0.85 * t, bombs: n >= 30,
+    };
+    if (n >= 15 && n % 3 !== 0) p.darkness = Math.round((0.4 + 0.5 * t + 0.3 * u) * 100) / 100;
+    if (n >= 24 && (n % 2 === 0 || n >= 60)) p.snakes = Math.round(12 - 6 * t - u);
+    if (n === FIRST_GENERATED) p.hint = 'Hang mới mở! Càng về sau hang càng cao và càng nhiều bẫy.';
     if (n === 15) p.hint = 'Bóng Tối quay lại. Đừng chần chừ!';
     if (n === 24) p.hint = 'Rắn khổng lồ xuất hiện. Thấy màn hình nháy đỏ thì rời hàng hoặc cột ngay!';
     if (n === 30) p.hint = 'Bom xuất hiện! Khi ngòi lóe sáng, bom sẽ nổ kín ô 3x3. Đợi nổ xong rồi hãy lướt qua.';
     if (n === 60) p.hint = 'Từ đây, màn nào cũng có rắn.';
-    if (n === LAST) p.hint = 'Màn cuối cùng. Chúc may mắn!';
+    if (n === RAMP_END + 1) p.hint = 'Vượt qua 100 màn! Từ đây rắn đen ngày càng nhanh, đừng dừng lâu.';
+    if (n === LAST_LEVEL) p.hint = 'Màn cuối cùng. Chúc may mắn!';
     return p;
 }
 
-function buildLevel(n: number): LevelDef {
-    const p = plan(n);
+/** Build generated level n. */
+export function buildLevel(n: number): LevelDef {
+    const p = planLevel(n);
     // Try seeds until the stars can be placed (almost always the first one).
     for (let attempt = 0; attempt < 50; attempt++) {
         const seed = n * 7919 + attempt * 104729;
@@ -83,17 +97,17 @@ function buildLevel(n: number): LevelDef {
 }
 
 /** Render the world rows 0..topRow as level text (top row first). */
-function toDef(n: number, p: Plan, world: EndlessGenerator['world'], topRow: number): LevelDef {
-    const bats = new Map<number, string>();
-    for (const b of world.bats) bats.set(world.key(b.cx, b.cy), b.dx !== 0 ? 'h' : 'v');
-    for (const b of world.bombs) bats.set(world.key(b.x, b.y), 'B');
+function toDef(n: number, p: LevelPlan, world: EndlessGenerator['world'], topRow: number): LevelDef {
+    const marks = new Map<number, string>();
+    for (const b of world.bats) marks.set(world.key(b.cx, b.cy), b.dx !== 0 ? 'h' : 'v');
+    for (const b of world.bombs) marks.set(world.key(b.x, b.y), 'B');
     const rows: string[] = [];
     for (let y = topRow; y >= 0; y--) {
         let line = '';
         for (let x = 0; x < world.grid.width; x++) {
             const k = world.key(x, y);
             if (x === world.start.x && y === world.start.y) line += 'P';
-            else if (bats.has(k)) line += bats.get(k);
+            else if (marks.has(k)) line += marks.get(k);
             else if (world.grid.get(x, y) !== Tile.Empty) line += TILE_CHAR[world.grid.get(x, y)] ?? '#';
             else {
                 const item = world.itemAt(x, y);
@@ -102,8 +116,7 @@ function toDef(n: number, p: Plan, world: EndlessGenerator['world'], topRow: num
         }
         rows.push(line);
     }
-    const name = `${PLACES[n % PLACES.length]} ${MOODS[Math.floor(n / PLACES.length) % MOODS.length]}`;
-    const def: LevelDef = { name, rows };
+    const def: LevelDef = { name: generatedLevelName(n), rows };
     if (p.darkness) def.darkness = p.darkness;
     if (p.snakes) def.snakes = p.snakes;
     if (p.hint) def.hint = p.hint;
@@ -141,20 +154,3 @@ function placeStars(def: LevelDef, rng: Rng): LevelDef | null {
     check.items.forEach((item, key) => { if (item === Item.Star && r2.passed.has(key)) stars++; });
     return r2.exitReached && stars === 3 ? result : null;
 }
-
-function main(): void {
-    const levels: LevelDef[] = [];
-    for (let n = FIRST; n <= LAST; n++) levels.push(buildLevel(n));
-    const out = path.join(process.cwd(), 'assets', 'scripts', 'logic', 'levels-generated.ts');
-    const body = levels.map((l) => JSON.stringify(l, null, 4).replace(/^/gm, '    ')).join(',\n');
-    fs.writeFileSync(out, `// Generated by tools/levels/generate-levels.ts (npm run levels:generate). Do not edit by hand.
-import { LevelDef } from './level-parser';
-
-export const GENERATED_LEVELS: LevelDef[] = [
-${body},
-];
-`);
-    console.log(`wrote ${levels.length} levels to ${path.relative(process.cwd(), out)}`);
-}
-
-main();

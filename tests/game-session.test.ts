@@ -231,6 +231,7 @@ test('snakes get faster in later levels', () => {
     const chasers = [0, 0.5, 1].map((p) => first(p, {}, (s) => s.chaser?.speed ?? 0));
     assert.ok(snakes[0] > 0 && snakes[0] < snakes[1] && snakes[1] < snakes[2], String(snakes));
     assert.ok(chasers[0] > 0 && chasers[0] < chasers[1] && chasers[1] < chasers[2], String(chasers));
+    assert.equal(chasers[2], 22, 'the black chaser reaches 22 tiles/s on the last level');
 });
 
 test('endless snakes get faster with each appearance', () => {

@@ -1,9 +1,9 @@
+import { FIRST_GENERATED, LAST_LEVEL, buildLevel, generatedLevelName, planLevel } from './level-builder';
 import { LevelDef } from './level-parser';
-import { GENERATED_LEVELS } from './levels-generated';
 
 // Hand-made levels. Every level is checked by tests/levels.test.ts:
 // the exit and all three stars must be reachable without touching a spike.
-/** The first 8 levels are hand-made; levels 9-100 come from tools/levels/generate-levels.ts. */
+/** The first 8 levels are hand-made; levels 9 and up are built by level-builder.ts. */
 const HAND_LEVELS: readonly LevelDef[] = [
     {
         name: 'Lối Vào Hang',
@@ -181,4 +181,28 @@ const HAND_LEVELS: readonly LevelDef[] = [
     },
 ];
 
-export const LEVELS: readonly LevelDef[] = [...HAND_LEVELS, ...GENERATED_LEVELS];
+export const LEVEL_COUNT = LAST_LEVEL;
+
+const built = new Map<number, LevelDef>();
+
+/** Level by index (0-based). Generated levels are built the first time they are asked for. */
+export function getLevel(index: number): LevelDef {
+    if (index < HAND_LEVELS.length) return HAND_LEVELS[index];
+    let def = built.get(index);
+    if (!def) {
+        def = buildLevel(index + 1);
+        built.set(index, def);
+    }
+    return def;
+}
+
+/** Cheap facts for the level select, without building the level. */
+export function levelSummary(index: number): { name: string; dark: boolean } {
+    if (index < HAND_LEVELS.length) {
+        const def = HAND_LEVELS[index];
+        return { name: def.name, dark: !!def.darkness };
+    }
+    return { name: generatedLevelName(index + 1), dark: !!planLevel(index + 1).darkness };
+}
+
+if (HAND_LEVELS.length !== FIRST_GENERATED - 1) throw new Error('Hand-made levels must end right before the generated ones');

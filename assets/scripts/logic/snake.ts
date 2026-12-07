@@ -99,11 +99,11 @@ export const TRAIL_STEP = 0.25;
 /** Seconds the black snake chases before it vanishes. */
 export const CHASER_TIME = 20;
 /**
- * Tiles per second along the trail, from the first level to the hardest:
- * slower than a moving player, faster than one who waits.
+ * Tiles per second along the trail, from level 1 up to level 1000 (or the 13th in endless):
+ * always a bit slower than a sliding player (24), much faster than one who waits.
  */
 export const CHASER_SPEED = 3.5;
-export const CHASER_SPEED_MAX = 6;
+export const CHASER_SPEED_MAX = 22;
 /** How far back along the trail (in tiles) the black snake appears. */
 export const CHASER_START_GAP = 10;
 /** Body length in tiles. */

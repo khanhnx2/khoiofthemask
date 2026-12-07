@@ -6,7 +6,7 @@ import { EDITOR } from 'cc/env';
 import { EndlessGenerator } from './logic/endless-generator';
 import { DeathCause, GameSession, SessionEvent } from './logic/game-session';
 import { parseLevel } from './logic/level-parser';
-import { LEVELS } from './logic/levels';
+import { LEVEL_COUNT, getLevel, levelSummary } from './logic/levels';
 import { HEROES, SKINS, SaveData } from './logic/save-data';
 import { Dir, Item } from './logic/types';
 import { drawHero } from './view/hero-art';
@@ -156,11 +156,11 @@ export class GameRoot extends Component {
     // ---------------------------------------------------------------- game flow
 
     private startLevel(index: number): void {
-        const def = LEVELS[index];
+        const def = getLevel(index);
         this.levelIndex = index;
         this.beginSession(new GameSession(parseLevel(def), {
             mode: 'level', darknessSpeed: def.darkness ?? 0, snakeEvery: def.snakes ?? DEFAULT_SNAKE_EVERY,
-            progress: index / Math.max(1, LEVELS.length - 1),
+            progress: index / Math.max(1, LEVEL_COUNT - 1),
         }));
         this.flashText(`Màn ${index + 1}: ${def.name}`, def.hint);
     }
@@ -256,7 +256,7 @@ export class GameRoot extends Component {
             const isBest = this.save.recordEndless(s.score, s.height);
             this.showEndlessResult(s, isBest);
         } else if (s.state === 'won') {
-            this.save.recordLevel(this.levelIndex, s.stars, LEVELS.length);
+            this.save.recordLevel(this.levelIndex, s.stars, LEVEL_COUNT);
             this.showLevelWin(s);
         } else {
             this.showLevelLose(s);
@@ -360,13 +360,14 @@ export class GameRoot extends Component {
         const root = this.screen('LevelSelect');
         const h = this.height;
         makeLabel(root, 'CHỌN MÀN', 0, h / 2 - 140, { size: 60, bold: true });
-        const total = LEVELS.reduce((n, _, i) => n + this.save.starsFor(i), 0);
-        makeLabel(root, `${total} / ${LEVELS.length * 3} ★`, 0, h / 2 - 210, { size: 30, color: PALETTE.star });
+        let total = 0;
+        for (let i = 0; i < LEVEL_COUNT; i++) total += this.save.starsFor(i);
+        makeLabel(root, `${total} / ${LEVEL_COUNT * 3} ★`, 0, h / 2 - 210, { size: 30, color: PALETTE.star });
 
         // 20 levels per page, opening on the page with the newest unlocked level.
-        const pages = Math.ceil(LEVELS.length / LEVELS_PER_PAGE);
+        const pages = Math.ceil(LEVEL_COUNT / LEVELS_PER_PAGE);
         const page = Math.max(0, Math.min(pages - 1,
-            this.levelPage ?? Math.floor(Math.min(this.save.unlocked, LEVELS.length - 1) / LEVELS_PER_PAGE)));
+            this.levelPage ?? Math.floor(Math.min(this.save.unlocked, LEVEL_COUNT - 1) / LEVELS_PER_PAGE)));
         this.levelPage = page;
         const cols = 4;
         const bw = 150;
@@ -374,20 +375,20 @@ export class GameRoot extends Component {
         const gap = 20;
         const startY = h / 2 - 320;
         const first = page * LEVELS_PER_PAGE;
-        LEVELS.slice(first, first + LEVELS_PER_PAGE).forEach((def, j) => {
-            const i = first + j;
+        for (let i = first; i < Math.min(LEVEL_COUNT, first + LEVELS_PER_PAGE); i++) {
+            const j = i - first;
             const x = (j % cols - (cols - 1) / 2) * (bw + gap);
             const y = startY - Math.floor(j / cols) * (bh + gap);
             const locked = i > this.save.unlocked;
             const text = locked ? `${i + 1}\nKHÓA` : `${i + 1}\n${starText(this.save.starsFor(i))}`;
             makeButton(root, text, x, y, bw, bh, () => this.startLevel(i), {
-                disabled: locked, textSize: 30, color: def.darkness ? hex('#3b2a66') : PALETTE.button,
+                disabled: locked, textSize: 30, color: levelSummary(i).dark ? hex('#3b2a66') : PALETTE.button,
             });
-        });
+        }
         const pagerY = -h / 2 + 230;
         const turn = (to: number) => { this.levelPage = to; this.showLevelSelect(); };
         makeButton(root, '◀', -230, pagerY, 120, 90, () => turn(page - 1), { disabled: page === 0 });
-        makeLabel(root, `Màn ${first + 1}–${Math.min(LEVELS.length, first + LEVELS_PER_PAGE)}`, 0, pagerY,
+        makeLabel(root, `Màn ${first + 1}–${Math.min(LEVEL_COUNT, first + LEVELS_PER_PAGE)}`, 0, pagerY,
             { size: 32, bold: true });
         makeButton(root, '▶', 230, pagerY, 120, 90, () => turn(page + 1), { disabled: page === pages - 1 });
         makeButton(root, 'QUAY LẠI', 0, -h / 2 + 110, 300, 90, () => { this.levelPage = null; this.showMenu(); });
@@ -453,7 +454,7 @@ export class GameRoot extends Component {
 
     private showLevelWin(s: GameSession): void {
         const root = this.resultPanel('QUA MÀN!', PALETTE.exit);
-        const last = this.levelIndex >= LEVELS.length - 1;
+        const last = this.levelIndex >= LEVEL_COUNT - 1;
         makeLabel(root, starText(s.stars), 0, 200, { size: 96, color: PALETTE.star });
         makeLabel(root, `Điểm: ${s.score}`, 0, 80, { size: 36, bold: true });
         makeLabel(root, `Đom đóm: ${s.fireflies}     Xu: +${s.coins}`, 0, 25, { size: 28, color: PALETTE.textDim });
