@@ -13,6 +13,7 @@ import { LEVEL_COUNT, getLevel, levelSummary } from './logic/levels';
 import { HEROES, SKINS, SaveData } from './logic/save-data';
 import { Dir, Item } from './logic/types';
 import { drawHero } from './view/hero-art';
+import { OPPONENT_VIEW_CELLS, drawOpponentView } from './view/opponent-view';
 import { PALETTE, hex, withAlpha } from './view/palette';
 import { Sound } from './view/sound';
 import { SwipeInput } from './view/swipe-input';
@@ -54,6 +55,8 @@ interface RaceState {
     /** Live standings shown during the race, one row per possible racer. */
     board: Label[];
     boardKey: string;
+    /** Square windows on the cave around each other racer. */
+    views: Array<{ id: MemberId; g: Graphics; label: Label }>;
     results: Partial<Record<MemberId, RaceResult>>;
     over: boolean;
     reported: boolean;
@@ -62,6 +65,8 @@ interface RaceState {
 
 /** Seconds between position updates sent to the other racers. */
 const RACE_POS_INTERVAL = 0.1;
+/** Side of each opponent's square view, in design pixels. */
+const OPPONENT_SQUARE = 170;
 
 type FamilyScreen = 'pin' | 'lobby' | 'waiting' | 'race-wait';
 
@@ -349,6 +354,35 @@ export class GameRoot extends Component {
         panel.fill();
         race.board = MEMBERS.map((_, i) => makeLabel(this.hudLayer, '', x, y - i * 44, { size: 26, bold: true }));
         race.boardKey = '';
+
+        // One square per possible opponent, top left; filled in once they are in the race.
+        const me = this.family?.me;
+        race.views = MEMBERS.filter((id) => id !== me).map((id, i) => {
+            const cx = -half + 15 + OPPONENT_SQUARE / 2 + i * (OPPONENT_SQUARE + 20);
+            const cy = y - OPPONENT_SQUARE / 2;
+            const g = makeNode(`Opponent-${id}`, this.hudLayer).addComponent(Graphics);
+            const label = makeLabel(this.hudLayer, '', cx, cy - OPPONENT_SQUARE / 2 - 22, { size: 22, bold: true });
+            return { id, g, label };
+        });
+    }
+
+    /** Redraw the opponents' squares from their latest positions. */
+    private drawOpponentViews(race: RaceState, s: GameSession): void {
+        const skin = this.save.skin;
+        const cardColor = { khoi: PALETTE.heroBoy, nguyen: PALETTE.heroGirl, bo: PALETTE.heroDad };
+        for (const view of race.views) {
+            view.g.clear();
+            const hero = HEROES.find((h) => h.id === view.id);
+            if (!hero || !race.info.players.includes(view.id)) { view.label.string = ''; continue; }
+            const done = race.results[view.id];
+            const pos = race.ghosts.get(view.id) ?? null;
+            const x = view.label.node.position.x;
+            const y = view.label.node.position.y + OPPONENT_SQUARE / 2 + 22;
+            drawOpponentView(view.g, s.world.grid, x, y, OPPONENT_SQUARE, hero, pos, cardColor[view.id],
+                hex(skin.body), hex(skin.glow), !!done);
+            const text = done ? `${hero.name} ✕` : `${hero.name}  ${race.heights.get(view.id) ?? 0} m`;
+            if (view.label.string !== text) view.label.string = text;
+        }
     }
 
     /** Who leads and by how many metres, refreshed while racing. */
@@ -620,7 +654,11 @@ export class GameRoot extends Component {
                 race.ghosts.set(from, { x, y });
                 // Same cave, same start: the climb is the row reached above our own start row.
                 const s = this.session;
-                if (s) race.heights.set(from, Math.max(race.heights.get(from) ?? 0, Math.round(y) - s.startY));
+                if (s) {
+                    race.heights.set(from, Math.max(race.heights.get(from) ?? 0, Math.round(y) - s.startY));
+                    // They may be far ahead: build our copy of the cave up to them (same seed, same cave).
+                    s.generator?.generateUntil(Math.round(y) + OPPONENT_VIEW_CELLS);
+                }
             },
             raceResult: (from, result) => {
                 if (!this.race) return;
@@ -819,7 +857,7 @@ export class GameRoot extends Component {
         if (this.race && this.race.info.id === info.id) { this.race.info = info; return; }
         this.race = {
             info, countdown: info.startsIn / 1000, countLabel: null, ghosts: new Map(), heights: new Map(), results: {},
-            board: [], boardKey: '',
+            board: [], boardKey: '', views: [],
             over: false, reported: false, posTimer: 0,
         };
         this.beginSession(this.endlessSession(info.seed));
@@ -856,6 +894,7 @@ export class GameRoot extends Component {
         });
         v.setGhosts(ghosts);
         this.refreshRaceBoard(race, s);
+        this.drawOpponentViews(race, s);
     }
 
     private finishRace(race: RaceState, s: GameSession): void {

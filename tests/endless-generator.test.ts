@@ -63,6 +63,17 @@ test('the same seed builds the same cave', () => {
     }
 });
 
+test('building far ahead at once gives the same cave as building bit by bit (race views)', () => {
+    const ahead = new EndlessGenerator(7);
+    const steps = new EndlessGenerator(7);
+    ahead.generateUntil(400);
+    for (let y = 10; y <= 400; y += 13) steps.generateUntil(y);
+    for (let y = 0; y < 400; y++) {
+        for (let x = 0; x < ahead.world.grid.width; x++) assert.equal(steps.world.grid.get(x, y), ahead.world.grid.get(x, y));
+    }
+    assert.deepEqual(steps.world.bombs.map((b) => [b.x, b.y]), ahead.world.bombs.map((b) => [b.x, b.y]));
+});
+
 test('hazards get denser higher up', () => {
     const gen = new EndlessGenerator(3);
     gen.generateUntil(1200);
