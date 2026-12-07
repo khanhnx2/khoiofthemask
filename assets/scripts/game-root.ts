@@ -4,7 +4,7 @@ import {
 } from 'cc';
 import { EDITOR } from 'cc/env';
 import { EndlessGenerator } from './logic/endless-generator';
-import { MEMBERS, MemberId, RaceInfo, RaceResult, rankRace } from './logic/family-room';
+import { MEMBERS, MemberId, RACE_MIN_PLAYERS, RaceInfo, RaceResult, rankRace } from './logic/family-room';
 import { FamilyLink, familyServerUrl } from './net/family-link';
 import { DeathCause, GameSession, SessionEvent } from './logic/game-session';
 import { parseLevel } from './logic/level-parser';
@@ -62,7 +62,9 @@ interface RaceState {
 /** Seconds between position updates sent to the other racers. */
 const RACE_POS_INTERVAL = 0.1;
 
-type FamilyScreen = 'pin' | 'lobby' | 'race-wait';
+type FamilyScreen = 'pin' | 'lobby' | 'waiting' | 'race-wait';
+
+const RACE_RULE_TEXT = 'Đủ 2 người sẵn sàng sẽ đếm ngược 10 giây rồi cùng chạy Vô Tận.';
 
 interface Hud {
     left: Label;
@@ -590,8 +592,10 @@ export class GameRoot extends Component {
                 if (!f) return;
                 // Logging in as a member also plays as that member's hero.
                 if (f.me && this.save.hero.id !== f.me) this.save.selectHero(f.me);
+                this.sound.setVoiceActive(f.voiceOn);
                 if (this.familyScreen === 'pin' && f.loggedIn) this.showLobby();
                 else if (this.familyScreen === 'lobby') this.showLobby();
+                else if (this.familyScreen === 'waiting') this.showWaitingRoom();
             },
             kicked: () => this.onKicked(),
             badPin: () => {
@@ -678,7 +682,6 @@ export class GameRoot extends Component {
         const root = this.screen('FamilyLobby');
         this.familyScreen = 'lobby';
         const h = this.height;
-        const skin = this.save.skin;
         makeLabel(root, 'GIA ĐÌNH', 0, h / 2 - 140, { size: 60, bold: true });
         if (!f.loggedIn) {
             makeLabel(root, f.savedPin ? 'Đang kết nối...' : 'Chưa đăng nhập', 0, h / 2 - 210, { size: 30, color: PALETTE.textDim });
@@ -687,28 +690,67 @@ export class GameRoot extends Component {
             return;
         }
         makeLabel(root, `Bạn là ${this.save.hero.name}`, 0, h / 2 - 210, { size: 30, color: PALETTE.textDim });
+        this.drawMemberCards(root, f, h / 2 - 420);
 
+        const y0 = -80;
+        this.drawMicButton(root, f, y0);
+        makeButton(root, 'SẴN SÀNG ĐUA', 0, y0 - 110, 440, 90, () => { f.setReady(true); this.showWaitingRoom(); },
+            { color: PALETTE.buttonAccent });
+        makeLabel(root, RACE_RULE_TEXT, 0, y0 - 180, { size: 24, color: PALETTE.textDim });
+        makeButton(root, 'ĐĂNG XUẤT', 0, y0 - 260, 300, 80, () => { f.logout(); this.showPinPad(); });
+        makeButton(root, 'MENU', 0, -h / 2 + 110, 300, 90, () => { if (f.ready) f.setReady(false); this.showMenu(); });
+    }
+
+    /** After pressing ready: wait here until a second member is ready, then the race counts down. */
+    private showWaitingRoom(): void {
+        const f = this.family;
+        if (!f) return;
+        if (!f.loggedIn) { this.showLobby(); return; }
+        this.endSession();
+        const root = this.screen('FamilyWaiting');
+        this.familyScreen = 'waiting';
+        const h = this.height;
+        makeLabel(root, 'PHÒNG CHỜ', 0, h / 2 - 140, { size: 60, bold: true });
+        const ready = f.members.filter((m) => m.ready).length;
+        const note = !f.ready ? 'Bạn chưa sẵn sàng.'
+            : ready < RACE_MIN_PLAYERS ? `Đang chờ thêm người... (${ready}/${RACE_MIN_PLAYERS})`
+                : 'Đủ người! Chuẩn bị đếm ngược...';
+        makeLabel(root, note, 0, h / 2 - 210, { size: 30, color: PALETTE.firefly });
+        this.drawMemberCards(root, f, h / 2 - 420);
+
+        const y0 = -80;
+        this.drawMicButton(root, f, y0);
+        if (!f.ready) makeButton(root, 'SẴN SÀNG ĐUA', 0, y0 - 110, 440, 90, () => f.setReady(true), { color: PALETTE.buttonAccent });
+        makeLabel(root, RACE_RULE_TEXT, 0, y0 - 180, { size: 24, color: PALETTE.textDim });
+        makeButton(root, 'HỦY', 0, -h / 2 + 110, 300, 90, () => { f.setReady(false); this.showLobby(); });
+    }
+
+    private drawMicButton(root: Node, f: FamilyLink, y: number): void {
+        makeButton(root, f.voiceOn ? 'TẮT MIC' : 'BẬT MIC', 0, y, 440, 90, () => { void f.setVoice(!f.voiceOn); },
+            { color: f.voiceOn ? PALETTE.buttonAccent : PALETTE.buttonGood });
+        if (f.voiceError) makeLabel(root, f.voiceError, 0, y + 75, { size: 24, color: PALETTE.spike, width: this.panelWidth - 80 });
+    }
+
+    /** One card per family member: online or not, ready, talking, and whether we hear them. */
+    private drawMemberCards(root: Node, f: FamilyLink, y: number): void {
+        const skin = this.save.skin;
         const cardColor = { khoi: PALETTE.heroBoy, nguyen: PALETTE.heroGirl, bo: PALETTE.heroDad };
         HEROES.forEach((hero, i) => {
             const member = f.members.find((m) => m.id === hero.id);
-            const card = makeButton(root, '', (i - (HEROES.length - 1) / 2) * 215, h / 2 - 420, 200, 300, () => undefined,
+            const card = makeButton(root, '', (i - (HEROES.length - 1) / 2) * 215, y, 200, 300, () => undefined,
                 { color: member ? cardColor[hero.id] : PALETTE.button });
             const art = makeNode('Hero', card).addComponent(Graphics);
             drawHero(art, hero, 0, 45, 1.5, hex(skin.body), hex(skin.glow), { glow: member ? 1 : 0.2 });
             makeLabel(card, hero.name.toUpperCase(), 0, -70, { size: 34, bold: true, color: member ? PALETTE.text : PALETTE.textDim });
             const status = !member ? 'VẮNG' : member.ready ? 'SẴN SÀNG' : member.voice ? 'ĐANG NÓI' : 'ONLINE';
             makeLabel(card, status, 0, -115, { size: 22, bold: true, color: member ? PALETTE.firefly : PALETTE.textDim });
+            // Whether we can actually hear them: shows a network problem instead of silence.
+            const link = member?.voice && f.voiceOn && hero.id !== f.me ? f.peerState(hero.id) : null;
+            if (link) {
+                const text = link === 'connected' ? 'NGHE ĐƯỢC' : link === 'failed' || link === 'disconnected' ? 'LỖI MẠNG' : 'ĐANG NỐI...';
+                makeLabel(card, text, 0, -142, { size: 18, bold: true, color: link === 'connected' ? PALETTE.exit : PALETTE.spike });
+            }
         });
-
-        const y0 = -80;
-        makeButton(root, f.voiceOn ? 'TẮT MIC' : 'BẬT MIC', 0, y0, 440, 90, () => { void f.setVoice(!f.voiceOn); },
-            { color: f.voiceOn ? PALETTE.buttonAccent : PALETTE.buttonGood });
-        if (f.voiceError) makeLabel(root, f.voiceError, 0, y0 + 75, { size: 24, color: PALETTE.spike, width: this.panelWidth - 80 });
-        makeButton(root, f.ready ? 'HỦY SẴN SÀNG' : 'SẴN SÀNG ĐUA', 0, y0 - 110, 440, 90, () => f.setReady(!f.ready),
-            { color: f.ready ? PALETTE.button : PALETTE.buttonAccent });
-        makeLabel(root, 'Đủ 2 người sẵn sàng sẽ đếm ngược 10 giây rồi cùng chạy Vô Tận.', 0, y0 - 180, { size: 24, color: PALETTE.textDim });
-        makeButton(root, 'ĐĂNG XUẤT', 0, y0 - 260, 300, 80, () => { f.logout(); this.showPinPad(); });
-        makeButton(root, 'MENU', 0, -h / 2 + 110, 300, 90, () => { if (f.ready) f.setReady(false); this.showMenu(); });
     }
 
     /** Everyone online gets this at the same moment: same endless cave (seed), same countdown. */
@@ -790,7 +832,7 @@ export class GameRoot extends Component {
             y -= 70;
         }
         if (race.over && this.family?.loggedIn) {
-            makeButton(root, 'ĐUA LẠI', 0, -170, 400, 100, () => { this.race = null; this.family?.setReady(true); this.showLobby(); },
+            makeButton(root, 'ĐUA LẠI', 0, -170, 400, 100, () => { this.race = null; this.family?.setReady(true); this.showWaitingRoom(); },
                 { color: PALETTE.buttonGood });
         }
         makeButton(root, 'VỀ PHÒNG', 0, -300, 400, 100, () => { this.race = null; this.showLobby(); });

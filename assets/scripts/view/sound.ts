@@ -29,6 +29,7 @@ export class Sound {
     private readonly clips = new Map<string, AudioClip>();
     private enabled: boolean;
     private wantedMusic: MusicName | null = null;
+    private voiceActive = false;
     private lastFirefly = -1;
     private time = 0;
 
@@ -83,9 +84,17 @@ export class Sound {
         else this.music.stop();
     }
 
+    /** No music while the family voice chat is on, so voices come through clearly. */
+    setVoiceActive(on: boolean): void {
+        if (this.voiceActive === on) return;
+        this.voiceActive = on;
+        if (on) this.music.stop();
+        else this.startMusic();
+    }
+
     private startMusic(): void {
         const clip = this.wantedMusic ? this.clips.get(this.wantedMusic) : undefined;
-        if (!this.enabled || !clip) return; // starts later, when the clip finishes loading
+        if (!this.enabled || !clip || this.voiceActive) return; // starts later, when the clip finishes loading
         if (this.music.clip === clip && this.music.playing) return;
         this.music.stop();
         this.music.clip = clip;

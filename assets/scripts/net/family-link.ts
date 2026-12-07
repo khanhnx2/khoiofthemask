@@ -60,6 +60,17 @@ export class FamilyLink {
 
     constructor(private readonly url: string, private readonly storage: StorageLike, private readonly listener: FamilyListener) {
         if (this.savedPin) this.connect();
+        // Browsers may refuse to start the other side's audio outside a tap: retry on every tap.
+        if (typeof document !== 'undefined') {
+            const resume = () => this.peers.forEach((p) => p.resume());
+            document.addEventListener('pointerdown', resume, true);
+            document.addEventListener('touchend', resume, true);
+        }
+    }
+
+    /** How the audio link to another member is doing (null: no link). */
+    peerState(id: MemberId): RTCPeerConnectionState | null {
+        return this.peers.get(id)?.state ?? null;
     }
 
     static supported(): boolean {
@@ -217,7 +228,7 @@ export class FamilyLink {
     private peer(id: MemberId): Peer {
         let peer = this.peers.get(id);
         if (!peer) {
-            peer = new Peer(this.iceServers, this.mic!, (data) => this.send({ t: 'signal', to: id, data }));
+            peer = new Peer(this.iceServers, this.mic!, (data) => this.send({ t: 'signal', to: id, data }), () => this.listener.changed());
             this.peers.set(id, peer);
         }
         return peer;
@@ -244,17 +255,30 @@ class Peer {
     private readonly audio: HTMLAudioElement;
     private pending: RTCIceCandidateInit[] = [];
 
-    constructor(iceServers: RTCIceServer[], mic: MediaStream, private readonly signal: (data: Signal) => void) {
+    constructor(iceServers: RTCIceServer[], mic: MediaStream, private readonly signal: (data: Signal) => void, onState: () => void) {
         this.pc = new RTCPeerConnection({ iceServers });
         mic.getTracks().forEach((t) => this.pc.addTrack(t, mic));
+        // Kept in the page: some mobile browsers do not play a detached element's WebRTC audio.
         this.audio = document.createElement('audio');
         this.audio.autoplay = true;
         this.audio.setAttribute('playsinline', '');
+        this.audio.style.display = 'none';
+        document.body.appendChild(this.audio);
         this.pc.ontrack = (e) => {
             this.audio.srcObject = e.streams[0] ?? new MediaStream([e.track]);
-            void this.audio.play().catch(() => { /* starts on the next tap */ });
+            this.resume();
         };
+        this.pc.onconnectionstatechange = onState;
         this.pc.onicecandidate = (e) => { if (e.candidate) this.signal({ candidate: e.candidate.toJSON() }); };
+    }
+
+    get state(): RTCPeerConnectionState {
+        return this.pc.connectionState;
+    }
+
+    /** Start (or restart) playing the other side; refused playback is retried on the next tap. */
+    resume(): void {
+        if (this.audio.srcObject && this.audio.paused) void this.audio.play().catch(() => undefined);
     }
 
     async offer(): Promise<void> {
@@ -280,5 +304,6 @@ class Peer {
     close(): void {
         this.pc.close();
         this.audio.srcObject = null;
+        this.audio.remove();
     }
 }
