@@ -4,7 +4,7 @@ import {
 } from 'cc';
 import { EDITOR } from 'cc/env';
 import { EndlessGenerator } from './logic/endless-generator';
-import { MemberId, RaceInfo, RaceResult, rankRace } from './logic/family-room';
+import { MEMBERS, MemberId, RaceInfo, RaceResult, rankRace } from './logic/family-room';
 import { FamilyLink, familyServerUrl } from './net/family-link';
 import { DeathCause, GameSession, SessionEvent } from './logic/game-session';
 import { parseLevel } from './logic/level-parser';
@@ -48,6 +48,11 @@ interface RaceState {
     countdown: number;
     countLabel: Label | null;
     ghosts: Map<MemberId, { x: number; y: number }>;
+    /** Highest climb seen so far for each other racer, in metres. */
+    heights: Map<MemberId, number>;
+    /** Live standings shown during the race, one row per possible racer. */
+    board: Label[];
+    boardKey: string;
     results: Partial<Record<MemberId, RaceResult>>;
     over: boolean;
     reported: boolean;
@@ -319,8 +324,46 @@ export class GameRoot extends Component {
             right: makeLabel(this.hudLayer, '', half - 190, top, { size: 30, bold: true, color: PALETTE.coin }),
             status: makeLabel(this.hudLayer, '', 0, top - 76, { size: 26, bold: true, color: PALETTE.shield }),
         };
-        // No pausing in a race: the others keep running.
+        // No pausing in a race: the others keep running. The live standings sit there instead.
         if (!this.race) makeButton(this.hudLayer, 'II', half - 56, top, 72, 72, () => this.setPaused(true), { textSize: 30 });
+        else this.buildRaceBoard(this.race, top - 100, half);
+    }
+
+    private buildRaceBoard(race: RaceState, y: number, half: number): void {
+        const rows = MEMBERS.length;
+        const x = half - 150;
+        const panel = makeNode('RaceBoard', this.hudLayer).addComponent(Graphics);
+        panel.fillColor = withAlpha(PALETTE.backgroundDeep, 170);
+        panel.roundRect(x - 135, y - (rows - 0.5) * 44 - 8, 270, rows * 44 + 16, 14);
+        panel.fill();
+        race.board = MEMBERS.map((_, i) => makeLabel(this.hudLayer, '', x, y - i * 44, { size: 26, bold: true }));
+        race.boardKey = '';
+    }
+
+    /** Who leads and by how many metres, refreshed while racing. */
+    private refreshRaceBoard(race: RaceState, s: GameSession): void {
+        const me = this.family?.me;
+        const live: Partial<Record<MemberId, RaceResult>> = {};
+        for (const id of race.info.players) {
+            const done = race.results[id];
+            const height = id === me ? s.height : race.heights.get(id) ?? 0;
+            live[id] = done ?? { height, score: 0, time: 0, left: false };
+        }
+        const ranked = rankRace(live);
+        const name = (id: MemberId) => HEROES.find((h) => h.id === id)?.name ?? id;
+        const rows = ranked.map((e, i) => {
+            const r = race.results[e.id];
+            const tail = e.result.left ? 'rời' : r ? `${e.result.height} m ✕` : `${e.result.height} m`;
+            return `${i + 1}. ${name(e.id)}  ${tail}`;
+        });
+        const key = rows.join('|') + '|' + (me ?? '');
+        if (key === race.boardKey) return;
+        race.boardKey = key;
+        race.board.forEach((label, i) => {
+            const e = ranked[i];
+            label.string = rows[i] ?? '';
+            label.color = !e ? PALETTE.text : race.results[e.id] ? PALETTE.textDim : i === 0 ? PALETTE.firefly : e.id === me ? PALETTE.exit : PALETTE.text;
+        });
     }
 
     private refreshHud(): void {
@@ -557,7 +600,14 @@ export class GameRoot extends Component {
                 if (this.familyScreen === 'pin') this.showPinPad();
             },
             race: (info) => this.startRace(info),
-            pos: (from, x, y) => { this.race?.ghosts.set(from, { x, y }); },
+            pos: (from, x, y) => {
+                const race = this.race;
+                if (!race) return;
+                race.ghosts.set(from, { x, y });
+                // Same cave, same start: the climb is the row reached above our own start row.
+                const s = this.session;
+                if (s) race.heights.set(from, Math.max(race.heights.get(from) ?? 0, Math.round(y) - s.startY));
+            },
             raceResult: (from, result) => {
                 if (!this.race) return;
                 this.race.results[from] = result;
@@ -666,7 +716,8 @@ export class GameRoot extends Component {
         // Someone joined during the countdown: the same race with more players.
         if (this.race && this.race.info.id === info.id) { this.race.info = info; return; }
         this.race = {
-            info, countdown: info.startsIn / 1000, countLabel: null, ghosts: new Map(), results: {},
+            info, countdown: info.startsIn / 1000, countLabel: null, ghosts: new Map(), heights: new Map(), results: {},
+            board: [], boardKey: '',
             over: false, reported: false, posTimer: 0,
         };
         this.beginSession(this.endlessSession(info.seed));
@@ -702,6 +753,7 @@ export class GameRoot extends Component {
             if (hero && id !== me && !race.results[id]) ghosts.push({ hero, x: p.x, y: p.y });
         });
         v.setGhosts(ghosts);
+        this.refreshRaceBoard(race, s);
     }
 
     private finishRace(race: RaceState, s: GameSession): void {
