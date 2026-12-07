@@ -1,7 +1,7 @@
 import { Grid } from './grid';
 import { Rng } from './rng';
 import { DIR_VEC, Dir, Item, Point, Tile, dartTileFor, isSolidTile } from './types';
-import { Bat, World } from './world';
+import { Bat, Bomb, World } from './world';
 
 export const ENDLESS_WIDTH = 11;
 const MIN_X = 1;
@@ -17,9 +17,11 @@ export interface CaveOptions {
     powerUpsFrom: number;
     /** Rows above which dart traps can appear. */
     dartsFrom: number;
+    /** Rows above which bomb rooms can appear; missing = no bombs. */
+    bombsFrom?: number;
 }
 
-const ENDLESS_OPTIONS: CaveOptions = { safeRows: 16, powerUpsFrom: 24, dartsFrom: 36 };
+const ENDLESS_OPTIONS: CaveOptions = { safeRows: 16, powerUpsFrom: 24, dartsFrom: 36, bombsFrom: 50 };
 
 interface Segment {
     dir: Dir;
@@ -35,6 +37,8 @@ interface Segment {
 export class EndlessGenerator {
     readonly world: World;
     private readonly rng: Rng;
+    /** Bombs draw from their own stream, so turning them on leaves the rest of the cave unchanged. */
+    private readonly bombRng: Rng;
     private readonly locked = new Set<number>();
     private readonly route = new Set<number>();
     /** Cells where the guaranteed route stops (start plus the end of every move). */
@@ -47,6 +51,7 @@ export class EndlessGenerator {
     constructor(seed: number, opts: CaveOptions = ENDLESS_OPTIONS) {
         this.opts = opts;
         this.rng = new Rng(seed);
+        this.bombRng = new Rng(seed ^ 0x2545f491);
         this.world = new World(new Grid(ENDLESS_WIDTH, 0, Tile.Wall));
         this.cx = Math.floor(ENDLESS_WIDTH / 2);
         this.cy = 1;
@@ -179,6 +184,43 @@ export class EndlessGenerator {
         this.world.bats.push(new Bat(start.x, start.y, !horizontal, speed));
     }
 
+    /**
+     * Opens a 3x3 room with a bomb in the middle, right on the route, so the player must
+     * time the pass. Vertical moves get the room centred on the shaft; sideways moves get it
+     * just below, with the route running along its top row (nothing is carved above the
+     * current row). The room never holds the start or the stop of the move, a locked
+     * stopper, a spike, a dart trap, a bat, or another bomb's room.
+     */
+    private tryPlaceBomb(seg: Segment): void {
+        const world = this.world;
+        const grid = world.grid;
+        const rng = this.bombRng;
+        const horizontal = seg.dir === Dir.Left || seg.dir === Dir.Right;
+        const candidates: Point[] = [];
+        for (let i = 1; i <= seg.cells.length - 3; i++) candidates.push(seg.cells[i]);
+        rng.shuffle(candidates);
+        for (const c of candidates) {
+            const bx = c.x;
+            const by = horizontal ? c.y - 1 : c.y;
+            const room: Point[] = [];
+            for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) room.push({ x: bx + dx, y: by + dy });
+            const ok = room.every((p) => p.x >= MIN_X && p.x <= MAX_X && p.y >= 1
+                && (grid.get(p.x, p.y) === Tile.Wall || grid.get(p.x, p.y) === Tile.Empty)
+                && !this.locked.has(this.key(p.x, p.y)))
+                && !world.bats.some((b) => Math.abs(b.cx - bx) <= 3 && Math.abs(b.cy - by) <= 3)
+                && !world.bombs.some((b) => Math.abs(b.x - bx) < 4 && Math.abs(b.y - by) < 4);
+            if (!ok) continue;
+            for (const p of room) {
+                if (grid.get(p.x, p.y) !== Tile.Wall) continue;
+                grid.set(p.x, p.y, Tile.Empty);
+                world.setItem(p.x, p.y, Item.Firefly);
+            }
+            world.takeItem(bx, by);
+            world.bombs.push(new Bomb(bx, by, rng.next() * 3));
+            return;
+        }
+    }
+
     private decorate(seg: Segment): void {
         const world = this.world;
         const rng = this.rng;
@@ -217,6 +259,8 @@ export class EndlessGenerator {
 
         const difficulty = this.opts.difficulty ?? Math.min(1, (h - this.opts.safeRows) / 300);
         const len = seg.cells.length;
+        if (this.opts.bombsFrom !== undefined && h > this.opts.bombsFrom && len >= 4
+            && this.bombRng.chance(0.18 + 0.27 * difficulty)) this.tryPlaceBomb(seg);
         if (rng.chance(0.08 + 0.27 * difficulty)) this.tryPlaceBat(seg, 2.2 + difficulty * 1.2);
 
         if (!horizontal && len >= 3 && h > this.opts.dartsFrom && rng.chance(0.06 + 0.24 * difficulty)) {

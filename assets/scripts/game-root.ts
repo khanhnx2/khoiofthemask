@@ -33,6 +33,7 @@ const DEATH_TEXT: Record<DeathCause, (name: string) => string> = {
     spike: (n) => `${n} chạm phải gai!`,
     bat: (n) => `${n} bị dơi tông trúng!`,
     dart: (n) => `${n} trúng phải tên!`,
+    bomb: (n) => `${n} dính bom nổ!`,
     darkness: (n) => `Bóng Tối đã nuốt chửng ${n}!`,
     snake: (n) => `${n} bị rắn khổng lồ cuốn đi!`,
     chaser: (n) => `Rắn đen đã đuổi kịp ${n}!`,
@@ -195,6 +196,7 @@ export class GameRoot extends Component {
                 this.sound.play('sfx-chaser');
                 this.flashText('Rắn đen đang đuổi theo!', 'Chạy tiếp đi, đừng đứng yên! Sau 20 giây nó sẽ biến mất.');
                 break;
+            case 'bombBlast': this.sound.play('sfx-bomb', 0.8); break;
             case 'chaserEnd':
                 this.sound.play('sfx-power');
                 this.flashText(`${this.save.hero.name} chạy với tốc độ ánh sáng!`, 'Rắn đen đã biến mất.');

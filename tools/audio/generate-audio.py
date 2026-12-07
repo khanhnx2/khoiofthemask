@@ -219,6 +219,10 @@ def sfx():
     growl += np.convolve(noise(len(growl_t), 21), np.ones(4) / 4, mode='same') * 0.18 * (growl_t / growl_t[-1])
     growl *= envelope(len(growl_t), attack=0.08, release=0.25)
     chaser = np.concatenate([growl, seq(['E3', 'D#3', 'A2'], 0.16, square, 0.4, duty=0.5)])
+    # Bomb: a sharp crack, then a rumbling noise burst that dies away.
+    boom_t = t_axis(0.6)
+    boom = np.convolve(noise(len(boom_t), 31), np.ones(5) / 5, mode='same') * np.exp(-boom_t * 7) * 0.7
+    boom += sweep(180, 40, 0.6, square, 0.4, duty=0.5)
     death_t = t_axis(0.7)
     death = sweep(620, 70, 0.7, square, 0.45, duty=0.5) + noise(len(death_t), 3) * np.exp(-death_t * 6) * 0.25
     return {
@@ -234,6 +238,7 @@ def sfx():
         'sfx-snake-warn': warn,
         'sfx-snake-run': snake_run,
         'sfx-chaser': chaser,
+        'sfx-bomb': boom,
     }
 
 

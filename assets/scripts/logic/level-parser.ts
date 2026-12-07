@@ -1,6 +1,6 @@
 import { Grid } from './grid';
 import { Item, Tile } from './types';
-import { Bat, World } from './world';
+import { Bat, Bomb, World } from './world';
 
 export interface LevelDef {
     name: string;
@@ -37,6 +37,7 @@ const DART_CHARS: Record<string, Tile> = {
  *  S  shield          M  magnet          F  freeze
  *  h  bat (horizontal)   v  bat (vertical)
  *  U D L R  dart trap shooting up / down / left / right
+ *  B  bomb (put it in the middle of a 3x3 open area: it blasts that whole area)
  */
 export function parseLevel(def: LevelDef): World {
     const height = def.rows.length;
@@ -45,6 +46,7 @@ export function parseLevel(def: LevelDef): World {
     const world = new World(grid);
     let foundStart = false;
     const traps: Array<[number, number]> = [];
+    const bombs: Array<[number, number]> = [];
 
     def.rows.forEach((row, r) => {
         const y = height - 1 - r;
@@ -82,6 +84,9 @@ export function parseLevel(def: LevelDef): World {
                 case 'v':
                     world.bats.push(new Bat(x, y, false));
                     break;
+                case 'B':
+                    bombs.push([x, y]);
+                    break;
                 default:
                     throw new Error(`Level "${def.name}": unknown char '${ch}' at row ${r}, col ${x}`);
             }
@@ -91,5 +96,7 @@ export function parseLevel(def: LevelDef): World {
     if (!foundStart) throw new Error(`Level "${def.name}" has no start (P)`);
     // Stagger traps so they do not all fire on the same frame.
     traps.forEach(([x, y], i) => world.addTrapAt(x, y, 2.2, (i * 0.7) % 2.2));
+    // Bombs too, so neighbouring rooms blast at different times.
+    bombs.forEach(([x, y], i) => world.bombs.push(new Bomb(x, y, i * 1.3)));
     return world;
 }

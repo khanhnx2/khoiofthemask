@@ -1,6 +1,7 @@
 import { Color, Graphics, Node } from 'cc';
 import { GameSession, SessionEvent } from '../logic/game-session';
 import { DIR_VEC, Dir, Item, Tile, dartTileDir } from '../logic/types';
+import { Bomb } from '../logic/world';
 import { Hero, LanternSkin } from '../logic/save-data';
 import { drawHero } from './hero-art';
 import { CHASER_LENGTH, SNAKE_LENGTH } from '../logic/snake';
@@ -76,6 +77,10 @@ export class WorldView {
             case 'shieldBreak': this.burst(e.x, e.y, PALETTE.shield, 18, 1.4); this.shake = 0.2; break;
             case 'death': this.burst(e.x, e.y, this.bodyColor, 30, 2); this.shake = 0.35; break;
             case 'snakeRun': this.shake = Math.max(this.shake, 0.25); break;
+            case 'bombBlast':
+                this.shake = Math.max(this.shake, 0.18);
+                this.burst(e.x, e.y, PALETTE.blast, 16, 1.6);
+                break;
             default: break;
         }
     }
@@ -376,6 +381,11 @@ export class WorldView {
             g.fill();
         }
 
+        for (const bomb of w.bombs) {
+            if (bomb.y < y0 - 1 || bomb.y > y1 + 1) continue;
+            this.drawBomb(g, bomb, frozen);
+        }
+
         for (const bat of w.bats) {
             if (bat.y < y0 || bat.y > y1) continue;
             this.drawBat(g, this.cx(bat.x), this.cy(bat.y), frozen);
@@ -433,6 +443,98 @@ export class WorldView {
             g.fill();
             g.fillColor = PALETTE.chaserEye;
             g.circle(ex, ey, 5);
+            g.fill();
+        }
+    }
+
+    /**
+     * A round bomb with a red band and a fuse. While it waits, a tiny spark flickers on the fuse;
+     * in the warning the spark flares, the bomb swells and turns red, and its 3x3 area is outlined;
+     * then a fiery burst fills the 3x3 area and fades as the bomb shrinks back.
+     */
+    private drawBomb(g: Graphics, b: Bomb, frozen: boolean): void {
+        const x = this.cx(b.x);
+        const y = this.cy(b.y);
+        const half = TILE * 1.5;
+        const phase = b.phase;
+
+        if (phase === 'warn') {
+            const k = b.warnProgress;
+            const blink = Math.sin(this.time * (14 + 20 * k)) > 0 ? 1 : 0.45;
+            g.fillColor = withAlpha(PALETTE.snakeAlert, (25 + 55 * k) * blink);
+            g.roundRect(x - half + 3, y - half + 3, half * 2 - 6, half * 2 - 6, 14);
+            g.fill();
+            g.lineWidth = 4;
+            g.strokeColor = withAlpha(PALETTE.snakeAlert, (110 + 120 * k) * blink);
+            g.roundRect(x - half + 3, y - half + 3, half * 2 - 6, half * 2 - 6, 14);
+            g.stroke();
+        }
+
+        if (phase === 'blast') {
+            const k = b.blastProgress;
+            const fade = 1 - k * k;
+            // Jagged fire flower that fills the 3x3 area.
+            const points = 16;
+            const spin = this.time * 2;
+            g.fillColor = withAlpha(PALETTE.blast, 235 * fade);
+            for (let i = 0; i <= points * 2; i++) {
+                const a = spin + (i / (points * 2)) * Math.PI * 2;
+                const r = (i % 2 === 0 ? half * 0.98 : half * 0.74) * (0.92 + 0.08 * Math.sin(this.time * 40 + i));
+                const px = x + Math.cos(a) * r;
+                const py = y + Math.sin(a) * r;
+                if (i === 0) g.moveTo(px, py);
+                else g.lineTo(px, py);
+            }
+            g.close();
+            g.fill();
+            g.fillColor = withAlpha(PALETTE.blast, 200 * fade);
+            g.roundRect(x - half + 4, y - half + 4, half * 2 - 8, half * 2 - 8, 18);
+            g.fill();
+            g.fillColor = withAlpha(PALETTE.blastCore, 230 * fade);
+            g.circle(x, y, half * (0.55 + 0.25 * Math.sin(this.time * 30)));
+            g.fill();
+            g.fillColor = withAlpha(PALETTE.text, 200 * fade);
+            g.circle(x, y, half * 0.25);
+            g.fill();
+            return;
+        }
+
+        const swell = phase === 'warn' ? b.warnProgress : 0;
+        const pulse = phase === 'warn' && !frozen ? Math.sin(this.time * (16 + 24 * swell)) * 2.5 * swell : 0;
+        const r = 20 + 6 * swell + pulse;
+        // Fuse: a short curved cord from the top right of the bomb.
+        g.lineWidth = 4;
+        g.strokeColor = PALETTE.bombFuse;
+        g.moveTo(x + r * 0.5, y + r * 0.8);
+        g.lineTo(x + r * 0.75, y + r * 1.15);
+        g.lineTo(x + r * 1.1, y + r * 1.25);
+        g.stroke();
+        // Body, band and shine.
+        g.fillColor = frozen ? PALETTE.freeze : PALETTE.bomb;
+        g.circle(x, y, r);
+        g.fill();
+        if (swell > 0) {
+            g.fillColor = withAlpha(PALETTE.snakeAlert, 170 * swell);
+            g.circle(x, y, r);
+            g.fill();
+        }
+        g.fillColor = PALETTE.bombBand;
+        g.rect(x - r * 0.96, y - r * 0.18, r * 1.92, r * 0.36);
+        g.fill();
+        g.fillColor = withAlpha(PALETTE.bombShine, 220);
+        g.circle(x - r * 0.38, y + r * 0.42, r * 0.22);
+        g.fill();
+        // Spark at the tip of the fuse.
+        if (!frozen) {
+            const tipX = x + r * 1.1;
+            const tipY = y + r * 1.25;
+            const flick = 0.6 + 0.4 * Math.sin(this.time * 35);
+            const size = (phase === 'warn' ? 6 + 8 * swell : 3.5) * flick;
+            g.fillColor = withAlpha(PALETTE.blast, 230);
+            g.circle(tipX, tipY, size);
+            g.fill();
+            g.fillColor = withAlpha(PALETTE.blastCore, 255);
+            g.circle(tipX, tipY, size * 0.5);
             g.fill();
         }
     }

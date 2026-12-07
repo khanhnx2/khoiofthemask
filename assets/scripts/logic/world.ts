@@ -102,11 +102,63 @@ export class DartTrap {
     }
 }
 
+/** Seconds a bomb sits quietly (1x1, harmless), sparks its fuse, then blasts its 3x3 area. */
+export const BOMB_IDLE = 1.8;
+export const BOMB_WARN = 0.9;
+export const BOMB_BLAST = 0.5;
+export const BOMB_PERIOD = BOMB_IDLE + BOMB_WARN + BOMB_BLAST;
+
+export type BombPhase = 'idle' | 'warn' | 'blast';
+
+/**
+ * A bomb in the middle of a 3x3 room. It is harmless (and can be slid over) while small;
+ * on a fixed rhythm it sparks, then blows up to fill the whole 3x3 area, then shrinks back.
+ */
+export class Bomb {
+    readonly x: number;
+    readonly y: number;
+    timer: number;
+
+    constructor(x: number, y: number, phase = 0) {
+        this.x = x;
+        this.y = y;
+        this.timer = phase % BOMB_PERIOD;
+    }
+
+    get phase(): BombPhase {
+        if (this.timer < BOMB_IDLE) return 'idle';
+        return this.timer < BOMB_IDLE + BOMB_WARN ? 'warn' : 'blast';
+    }
+
+    /** 0..1 through the warning (fuse sparking). */
+    get warnProgress(): number {
+        return Math.max(0, Math.min(1, (this.timer - BOMB_IDLE) / BOMB_WARN));
+    }
+
+    /** 0..1 through the blast. */
+    get blastProgress(): number {
+        return Math.max(0, Math.min(1, (this.timer - BOMB_IDLE - BOMB_WARN) / BOMB_BLAST));
+    }
+
+    /** Advance; returns true on the frame the bomb blows up. */
+    update(dt: number): boolean {
+        const before = this.phase;
+        this.timer = (this.timer + dt) % BOMB_PERIOD;
+        return before !== 'blast' && this.phase === 'blast';
+    }
+
+    /** Is a point (in tiles) inside the 3x3 blast right now? */
+    covers(x: number, y: number): boolean {
+        return this.phase === 'blast' && Math.abs(x - this.x) < 1.5 && Math.abs(y - this.y) < 1.5;
+    }
+}
+
 export class World {
     readonly grid: Grid;
     readonly items = new Map<number, Item>();
     readonly bats: Bat[] = [];
     readonly traps: DartTrap[] = [];
+    readonly bombs: Bomb[] = [];
     darts: Dart[] = [];
     start: Point = { x: 1, y: 1 };
     exit: Point | null = null;

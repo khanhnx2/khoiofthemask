@@ -9,7 +9,7 @@ import { World } from './world';
 
 export type GameMode = 'level' | 'endless';
 export type GameState = 'ready' | 'playing' | 'won' | 'dead';
-export type DeathCause = 'spike' | 'bat' | 'dart' | 'darkness' | 'snake' | 'chaser';
+export type DeathCause = 'spike' | 'bat' | 'dart' | 'bomb' | 'darkness' | 'snake' | 'chaser';
 
 export type SessionEvent =
     | { type: 'collect'; item: Item; x: number; y: number }
@@ -21,6 +21,7 @@ export type SessionEvent =
     | { type: 'snakeRun'; axis: SnakeAxis; line: number; dir: 1 | -1 }
     | { type: 'chaserStart' }
     | { type: 'chaserEnd' }
+    | { type: 'bombBlast'; x: number; y: number }
     | { type: 'win' };
 
 /** Tiles per second while sliding. */
@@ -289,6 +290,12 @@ export class GameSession {
             if (!near(trap.y)) continue;
             const dart = trap.update(dt, w.grid);
             if (dart) w.darts.push(dart);
+        }
+        for (const bomb of w.bombs) {
+            if (!near(bomb.y)) continue;
+            // Only bombs close to the player make noise and shake the screen.
+            if (bomb.update(dt) && Math.abs(bomb.y - p.y) < 9) this.events.push({ type: 'bombBlast', x: bomb.x, y: bomb.y });
+            if (bomb.covers(p.x, p.y)) { this.hit('bomb'); if (this.isOver) return; }
         }
         for (const dart of w.darts) {
             dart.update(dt, w.grid);

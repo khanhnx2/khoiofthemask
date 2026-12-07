@@ -6,6 +6,7 @@ import { parseLevel } from '../assets/scripts/logic/level-parser';
 import { EndlessGenerator } from '../assets/scripts/logic/endless-generator';
 import { Dir, Item } from '../assets/scripts/logic/types';
 import { CHASER_TIME, Chaser, Trail } from '../assets/scripts/logic/snake';
+import { BOMB_BLAST, BOMB_IDLE, BOMB_WARN, Bomb } from '../assets/scripts/logic/world';
 
 function session(rows: string[], darkness = 0) {
     return new GameSession(parseLevel({ name: 'test', rows }), { mode: 'level', darknessSpeed: darkness });
@@ -239,4 +240,41 @@ test('endless snakes get faster with each appearance', () => {
     assert.ok(s.speedProgress(3) < s.speedProgress(6));
     assert.equal(s.speedProgress(ENDLESS_SPEEDUP_APPEARANCES), 1);
     assert.equal(s.speedProgress(ENDLESS_SPEEDUP_APPEARANCES + 5), 1);
+});
+
+test('a bomb is harmless while small and blasts its whole 3x3 area', () => {
+    const b = new Bomb(5, 5);
+    assert.equal(b.phase, 'idle');
+    assert.ok(!b.covers(5, 5), 'small bomb does not hurt');
+    let blasted = false;
+    for (let t = 0; t < BOMB_IDLE + BOMB_WARN + 0.05; t += 1 / 60) blasted = b.update(1 / 60) || blasted;
+    assert.ok(blasted);
+    assert.equal(b.phase, 'blast');
+    assert.ok(b.covers(5, 5) && b.covers(4, 4) && b.covers(6, 6) && b.covers(6.3, 4));
+    assert.ok(!b.covers(7, 5) && !b.covers(5, 3), 'outside the 3x3 is safe');
+    for (let t = 0; t < BOMB_BLAST; t += 1 / 60) b.update(1 / 60);
+    assert.equal(b.phase, 'idle', 'shrinks back after the blast');
+    assert.ok(!b.covers(5, 5));
+});
+
+test('standing in a blasting bomb room ends the run, passing it while small does not', () => {
+    const rows = [
+        '#######',
+        '#.....#',
+        '#.PB..#',
+        '#.....#',
+        '#######',
+    ];
+    // Slide straight over the small bomb right away: safe.
+    const quick = session(rows);
+    quick.move(Dir.Right);
+    run(quick, 0.5);
+    assert.equal(quick.state, 'playing');
+    assert.equal(quick.player.cellX, 5);
+    // Stand next to it until it blows up: caught by the 3x3 blast.
+    const slow = session(rows);
+    run(slow, BOMB_IDLE + BOMB_WARN + 0.2);
+    const death = slow.events.find((e) => e.type === 'death');
+    assert.ok(death && death.type === 'death' && death.cause === 'bomb');
+    assert.ok(slow.events.some((e) => e.type === 'bombBlast'));
 });

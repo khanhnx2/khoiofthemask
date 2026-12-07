@@ -12,6 +12,7 @@ Game arcade dọc cho điện thoại, làm bằng **Cocos Creator 3.8**. Bạn 
 - Vuốt trong lúc đang lướt: lệnh được ghi nhớ và chạy ngay khi Khôi dừng.
 - Nhặt **đom đóm** (điểm), **xu** (tiền mua đèn mới), **sao** (3 sao mỗi màn).
 - Tránh **gai**, **dơi**, **tên** từ ống phóng và **Bóng Tối** dâng từ dưới lên.
+- **Bom**: nằm giữa một khoảng trống 3x3. Lúc bom nhỏ (1x1) thì vô hại, lướt qua thoải mái. Cứ khoảng 3 giây bom lại châm ngòi: ngòi lóe sáng, bom phồng đỏ và khung 3x3 nháy đỏ trong 0,9 giây, rồi bom nổ kín cả ô 3x3 trong nửa giây. Chạm vào lúc nổ là thua (Khiên đỡ được một lần). Nổ xong bom thu lại 1x1. Có từ màn 30 và trong chế độ Vô Tận từ độ cao khoảng 50.
 - **Rắn khổng lồ**: màn hình nháy đỏ, có còi báo, và hàng ngang hoặc cột dọc bạn đang đứng được tô đỏ kèm mũi tên chỉ hướng rắn chạy. Khoảng 1,6 giây sau, rắn lao qua hết hàng hoặc cột đó (trái sang phải, phải sang trái, trên xuống hoặc dưới lên), xuyên qua cả tường. Hãy rời khỏi hàng hoặc cột đó trước khi rắn tới. Rắn có thể xuất hiện ở mọi màn (màn sau xuất hiện dày hơn) và trong chế độ Vô Tận từ độ cao 12.
 - **Rắn đen**: xuất hiện ngẫu nhiên phía sau bạn rồi bò theo đúng đường bạn đã đi, trong 20 giây thì biến mất (thanh trạng thái đếm ngược "RẮN ĐEN …s"; khi nó biến mất sẽ hiện dòng chữ "Khôi/Nguyên chạy với tốc độ ánh sáng!"). Nó chậm hơn người đang lướt nhưng nhanh hơn người đứng yên, nên hãy tiếp tục di chuyển. Khiên đỡ được một lần và đẩy nó lùi lại, Băng giá làm nó đứng im. Có ở mọi màn và trong chế độ Vô Tận từ độ cao 20.
 - **Tốc độ rắn**: cả hai loại rắn chạy nhanh dần theo màn (rắn khổng lồ từ 15 lên 24 ô/giây, rắn đen từ 3,5 lên 6 ô/giây ở màn 100). Trong chế độ Vô Tận, mỗi loại nhanh dần theo số lần nó đã xuất hiện và đạt tốc độ tối đa từ lần thứ 13.
@@ -24,7 +25,7 @@ Game arcade dọc cho điện thoại, làm bằng **Cocos Creator 3.8**. Bạn 
 
 | Chế độ | Mô tả |
 |---|---|
-| Chơi theo màn | 100 màn, chia trang 20 màn. Qua màn để mở màn tiếp theo, mỗi màn có 3 sao. Màn 1–8 làm tay; màn 9–100 được sinh tự động, càng về sau hang càng cao, càng nhiều dơi, tên, Bóng Tối và rắn, rắn cũng chạy nhanh hơn. |
+| Chơi theo màn | 100 màn, chia trang 20 màn. Qua màn để mở màn tiếp theo, mỗi màn có 3 sao. Màn 1–8 làm tay; màn 9–100 được sinh tự động, càng về sau hang càng cao, càng nhiều dơi, tên, Bóng Tối, rắn và bom (từ màn 30), rắn cũng chạy nhanh hơn. |
 | Vô tận | Hang sinh ngẫu nhiên, càng lên cao càng nhiều dơi và tên. Bóng Tối tăng tốc dần. |
 | Đèn Lồng | Cửa hàng 5 màu đèn, mua bằng xu. |
 
@@ -67,7 +68,7 @@ Nhạc và hiệu ứng là nhạc gốc, được tổng hợp bằng code tron
 
 - `music-menu`: nhạc nhẹ 90 BPM cho menu, 43 giây, lặp lại.
 - `music-game`: nhạc dồn dập 128 BPM khi chơi, 30 giây, lặp lại. Giai điệu dùng âm giai ngũ cung La thứ.
-- `sfx-*`: lướt, đom đóm, xu, sao, power-up, vỡ khiên, chết, qua màn, bấm nút, còi báo rắn, tiếng rắn lao qua và tiếng gầm của rắn đen.
+- `sfx-*`: lướt, đom đóm, xu, sao, power-up, vỡ khiên, chết, qua màn, bấm nút, còi báo rắn, tiếng rắn lao qua, tiếng gầm của rắn đen và tiếng bom nổ.
 
 Nút **♪ BẬT/TẮT** nằm ở góc menu và trong màn tạm dừng. Lựa chọn này được lưu lại. Muốn sửa giai điệu, bạn chỉnh các dòng nốt trong script rồi chạy lại (cần `numpy` và `ffmpeg`):
 
@@ -126,7 +127,7 @@ Lưu ý: sinh lại sẽ làm các màn 9–100 thay đổi, nhưng số sao ng�
 | `*` | sao | `^` | gai |
 | `S` | khiên | `M` | nam châm |
 | `F` | băng giá | `h` / `v` | dơi bay ngang / dọc |
-| `U` `D` `L` `R` | ống tên bắn lên / xuống / trái / phải | | |
+| `U` `D` `L` `R` | ống tên bắn lên / xuống / trái / phải | `B` | bom (đặt giữa một khoảng trống 3x3) |
 
 Đặt `darkness: 0.6` (số hàng/giây) để bật Bóng Tối cho màn đó, và `snakes: 8` (trung bình số giây giữa hai lần rắn xuất hiện) để bật rắn. Sau đó chạy test. Test sẽ báo lỗi nếu lối ra hoặc sao nào không tới được mà không chạm gai.
 

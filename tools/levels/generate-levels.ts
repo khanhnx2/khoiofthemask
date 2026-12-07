@@ -4,7 +4,7 @@
  *
  * Each level is a climbing cave carved by the endless cave generator with a fixed seed,
  * cut at the top of its guaranteed route (where the exit goes). Size and hazards grow
- * with the level number; darkness and snakes join in later. Every level is checked with
+ * with the level number; darkness, snakes and bombs join in later. Every level is checked with
  * the BFS solver (the exit and all 3 stars reachable without touching spikes).
  */
 import * as fs from 'fs';
@@ -38,18 +38,20 @@ interface Plan {
     difficulty: number;
     darkness?: number;
     snakes?: number;
+    bombs: boolean;
     hint?: string;
 }
 
 /** Difficulty curve for level n (9..100). */
 function plan(n: number): Plan {
     const t = (n - FIRST) / (LAST - FIRST);
-    const p: Plan = { rows: Math.round(22 + 48 * t), difficulty: 0.15 + 0.85 * t };
+    const p: Plan = { rows: Math.round(22 + 48 * t), difficulty: 0.15 + 0.85 * t, bombs: n >= 30 };
     if (n >= 15 && n % 3 !== 0) p.darkness = Math.round((0.4 + 0.5 * t) * 100) / 100;
     if (n >= 24 && (n % 2 === 0 || n >= 60)) p.snakes = Math.round(12 - 6 * t);
     if (n === FIRST) p.hint = 'Hang mới mở! Càng về sau hang càng cao và càng nhiều bẫy.';
     if (n === 15) p.hint = 'Bóng Tối quay lại. Đừng chần chừ!';
     if (n === 24) p.hint = 'Rắn khổng lồ xuất hiện. Thấy màn hình nháy đỏ thì rời hàng hoặc cột ngay!';
+    if (n === 30) p.hint = 'Bom xuất hiện! Khi ngòi lóe sáng, bom sẽ nổ kín ô 3x3. Đợi nổ xong rồi hãy lướt qua.';
     if (n === 60) p.hint = 'Từ đây, màn nào cũng có rắn.';
     if (n === LAST) p.hint = 'Màn cuối cùng. Chúc may mắn!';
     return p;
@@ -62,6 +64,7 @@ function buildLevel(n: number): LevelDef {
         const seed = n * 7919 + attempt * 104729;
         const gen = new EndlessGenerator(seed, {
             safeRows: 4, difficulty: p.difficulty, powerUpsFrom: 10, dartsFrom: n >= 12 ? 8 : 1e9,
+            bombsFrom: p.bombs ? 6 : undefined,
         });
         gen.generateUntil(p.rows);
         const world = gen.world;
@@ -83,6 +86,7 @@ function buildLevel(n: number): LevelDef {
 function toDef(n: number, p: Plan, world: EndlessGenerator['world'], topRow: number): LevelDef {
     const bats = new Map<number, string>();
     for (const b of world.bats) bats.set(world.key(b.cx, b.cy), b.dx !== 0 ? 'h' : 'v');
+    for (const b of world.bombs) bats.set(world.key(b.x, b.y), 'B');
     const rows: string[] = [];
     for (let y = topRow; y >= 0; y--) {
         let line = '';

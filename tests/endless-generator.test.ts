@@ -70,3 +70,22 @@ test('hazards get denser higher up', () => {
     const high = gen.world.bats.filter((b) => b.cy >= 1000 && b.cy < 1200).length;
     assert.ok(high > low, `expected more bats high up (low=${low}, high=${high})`);
 });
+
+test('bombs sit in the middle of open 3x3 rooms, only higher up', () => {
+    let bombs = 0;
+    for (let seed = 1; seed <= 25; seed++) {
+        const gen = new EndlessGenerator(seed);
+        gen.generateUntil(400);
+        const w = gen.world;
+        for (const b of w.bombs) {
+            bombs++;
+            assert.ok(b.y > 40, `seed ${seed}: bomb too low at row ${b.y}`);
+            for (let dy = -1; dy <= 1; dy++) {
+                for (let dx = -1; dx <= 1; dx++) {
+                    assert.equal(w.grid.get(b.x + dx, b.y + dy), Tile.Empty, `seed ${seed}: bomb room at (${b.x}, ${b.y}) not open`);
+                }
+            }
+        }
+    }
+    assert.ok(bombs > 20, `only ${bombs} bombs`);
+});
