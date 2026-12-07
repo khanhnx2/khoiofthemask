@@ -1,5 +1,5 @@
 import {
-    _decorator, Canvas, Component, Director, Graphics, Label, Node, ResolutionPolicy, UIOpacity, UITransform,
+    _decorator, Canvas, Color, Component, Director, Graphics, Label, Node, ResolutionPolicy, UIOpacity, UITransform,
     director, sys, tween, view,
 } from 'cc';
 import { EDITOR } from 'cc/env';
@@ -32,6 +32,14 @@ const RESULT_DELAY = 0.9;
 const LEVELS_PER_PAGE = 20;
 /** Levels without their own snake pace still get a crossing snake now and then. */
 const DEFAULT_SNAKE_EVERY = 14;
+/**
+ * Family room rows, measured down from the top edge. The last row ends 830 below the top, which
+ * keeps it above the chat box (the bottom third) even at the shortest screen, 1280 high.
+ */
+const ROOM_MIC = 540;
+const ROOM_READY = 640;
+const ROOM_RULE = 710;
+const ROOM_NAV = 790;
 
 const DEATH_TEXT: Record<DeathCause, (name: string) => string> = {
     spike: (n) => `${n} chạm phải gai!`,
@@ -113,9 +121,8 @@ export class GameRoot extends Component {
     private pinEntry = '';
     private pinError = '';
     private race: RaceState | null = null;
+    /** Docked under the family room screens; their buttons stay in the top two thirds. */
     private chatPanel: ChatPanel | null = null;
-    /** Chat lines from the others that came in while the chat box was closed. */
-    private chatUnread = 0;
 
     onLoad(): void {
         this.setupResolution();
@@ -132,8 +139,7 @@ export class GameRoot extends Component {
         setButtonClickHook(() => this.sound.play('sfx-click', 0.6));
         if (FamilyLink.supported()) {
             this.family = this.createFamilyLink();
-            this.chatPanel = new ChatPanel((line) => this.chatSpeaker(line), (text) => this.family?.sendChat(text),
-                () => this.refreshFamilyScreen());
+            this.chatPanel = new ChatPanel((line) => this.chatSpeaker(line), (text) => this.family?.sendChat(text));
         }
         this.showMenu();
     }
@@ -672,12 +678,8 @@ export class GameRoot extends Component {
                 race.over = true;
                 if (this.familyScreen === 'race-wait') this.showRaceWait();
             },
-            chat: (line) => {
-                if (this.chatPanel?.isOpen) { this.chatPanel.add(line); return; }
-                if (line.from === this.family?.me) return;
-                this.chatUnread++;
-                this.refreshFamilyScreen();
-            },
+            // Lines that come in during a race show up when the room opens again (from f.chat).
+            chat: (line) => this.chatPanel?.add(line),
         });
     }
 
@@ -736,44 +738,40 @@ export class GameRoot extends Component {
         const root = this.screen('FamilyLobby');
         this.familyScreen = 'lobby';
         const h = this.height;
-        makeLabel(root, 'GIA ĐÌNH', 0, h / 2 - 140, { size: 60, bold: true });
         if (!f.loggedIn) {
+            this.chatPanel?.close();
+            makeLabel(root, 'GIA ĐÌNH', 0, h / 2 - 140, { size: 60, bold: true });
             makeLabel(root, f.savedPin ? 'Đang kết nối...' : 'Chưa đăng nhập', 0, h / 2 - 210, { size: 30, color: PALETTE.textDim });
             makeButton(root, 'ĐĂNG XUẤT', 0, -h / 2 + 230, 300, 90, () => { f.logout(); this.showPinPad(); });
             makeButton(root, 'QUAY LẠI', 0, -h / 2 + 110, 300, 90, () => this.showMenu());
             return;
         }
-        makeLabel(root, `Bạn là ${this.save.hero.name}`, 0, h / 2 - 210, { size: 30, color: PALETTE.textDim });
-        this.drawMemberCards(root, f, h / 2 - 420);
-
-        const y0 = -80;
-        this.drawMicButton(root, f, y0);
-        makeButton(root, 'SẴN SÀNG ĐUA', 0, y0 - 110, 440, 90, () => { f.setReady(true); this.showWaitingRoom(); },
+        const top = this.drawRoomTop(root, f, 'GIA ĐÌNH', `Bạn là ${this.save.hero.name}`, PALETTE.textDim);
+        makeButton(root, 'SẴN SÀNG ĐUA', 0, top - ROOM_READY, 440, 80, () => { f.setReady(true); this.showWaitingRoom(); },
             { color: PALETTE.buttonAccent });
-        this.drawRaceRule(root, f, y0 - 180);
-        makeButton(root, 'ĐĂNG XUẤT', 0, y0 - 260, 300, 80, () => { f.logout(); this.showPinPad(); });
-        makeButton(root, 'MENU', -170, -h / 2 + 110, 300, 90, () => { if (f.ready) f.setReady(false); this.showMenu(); });
-        this.drawChatButton(root, 170, -h / 2 + 110);
+        this.drawRaceRule(root, f, top - ROOM_RULE);
+        makeButton(root, 'MENU', -170, top - ROOM_NAV, 300, 80, () => { if (f.ready) f.setReady(false); this.showMenu(); });
+        makeButton(root, 'ĐĂNG XUẤT', 170, top - ROOM_NAV, 300, 80, () => { f.logout(); this.showPinPad(); });
+    }
+
+    /**
+     * Title, note, member cards and mic switch of the lobby and the waiting room, packed into the
+     * top two thirds so the chat box can sit under them. Returns the top edge for the rest.
+     */
+    private drawRoomTop(root: Node, f: FamilyLink, title: string, note: string, noteColor: Color): number {
+        const top = this.height / 2;
+        makeLabel(root, title, 0, top - 70, { size: 52, bold: true });
+        makeLabel(root, note, 0, top - 125, { size: 28, color: noteColor });
+        this.drawMemberCards(root, f, top - 300);
+        this.drawMicButton(root, f, top - ROOM_MIC);
+        this.chatPanel?.open(f.chat);
+        return top;
     }
 
     /** Redraw the lobby or the waiting room (after a member, chat or voice change). */
     private refreshFamilyScreen(): void {
         if (this.familyScreen === 'lobby') this.showLobby();
         else if (this.familyScreen === 'waiting') this.showWaitingRoom();
-    }
-
-    private drawChatButton(root: Node, x: number, y: number): void {
-        const unread = this.chatUnread;
-        makeButton(root, unread > 0 ? `CHAT (${unread})` : 'CHAT', x, y, 300, 90, () => this.openChat(),
-            { color: unread > 0 ? PALETTE.buttonAccent : PALETTE.buttonGood });
-    }
-
-    private openChat(): void {
-        const f = this.family;
-        if (!f || !this.chatPanel) return;
-        this.chatUnread = 0;
-        this.chatPanel.open(f.chat);
-        this.refreshFamilyScreen();
     }
 
     private chatSpeaker(line: ChatLine): ChatSpeaker {
@@ -789,22 +787,15 @@ export class GameRoot extends Component {
         this.endSession();
         const root = this.screen('FamilyWaiting');
         this.familyScreen = 'waiting';
-        const h = this.height;
-        makeLabel(root, 'PHÒNG CHỜ', 0, h / 2 - 140, { size: 60, bold: true });
         const ready = f.members.filter((m) => m.ready).length;
         const note = !f.ready ? 'Bạn chưa sẵn sàng.'
             : this.racers(f).length > 0 ? 'Cuộc đua đang diễn ra. Chờ...'
                 : ready < RACE_MIN_PLAYERS ? `Đang chờ thêm người... (${ready}/${RACE_MIN_PLAYERS})`
                     : 'Đủ người! Chuẩn bị đếm ngược...';
-        makeLabel(root, note, 0, h / 2 - 210, { size: 30, color: PALETTE.firefly });
-        this.drawMemberCards(root, f, h / 2 - 420);
-
-        const y0 = -80;
-        this.drawMicButton(root, f, y0);
-        if (!f.ready) makeButton(root, 'SẴN SÀNG ĐUA', 0, y0 - 110, 440, 90, () => f.setReady(true), { color: PALETTE.buttonAccent });
-        this.drawRaceRule(root, f, y0 - 180);
-        makeButton(root, 'HỦY', -170, -h / 2 + 110, 300, 90, () => { f.setReady(false); this.showLobby(); });
-        this.drawChatButton(root, 170, -h / 2 + 110);
+        const top = this.drawRoomTop(root, f, 'PHÒNG CHỜ', note, PALETTE.firefly);
+        if (!f.ready) makeButton(root, 'SẴN SÀNG ĐUA', 0, top - ROOM_READY, 440, 80, () => f.setReady(true), { color: PALETTE.buttonAccent });
+        this.drawRaceRule(root, f, top - ROOM_RULE);
+        makeButton(root, 'HỦY', 0, top - ROOM_NAV, 300, 80, () => { f.setReady(false); this.showLobby(); });
     }
 
     /** Members in the race going on now (we are never one of them while in the lobby). */

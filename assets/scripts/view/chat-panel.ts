@@ -1,6 +1,8 @@
 /**
- * The family chat box: a small HTML panel over the game (the family room only runs in the
- * browser build, and typing needs a real text field, which the game canvas does not have).
+ * The family chat box: an HTML panel docked to the bottom third of the screen while the family
+ * room is open, with no close button (the family room only runs in the browser build, and typing
+ * needs a real text field, which the game canvas does not have). The room screens keep their
+ * buttons above it.
  */
 import { CHAT_MAX_LENGTH, ChatLine } from '../logic/family-room';
 
@@ -12,11 +14,11 @@ export interface ChatSpeaker {
 
 const STYLE = `
 .family-chat { position: fixed; left: 50%; bottom: 0; transform: translateX(-50%); z-index: 20;
-  width: min(96vw, 520px); height: min(50vh, 420px); display: flex; flex-direction: column;
+  width: min(100vw, 720px); height: calc(100vh / 3); box-sizing: border-box;
+  display: flex; flex-direction: column;
   background: rgba(10, 14, 32, 0.95); border: 2px solid #3fd0c9; border-bottom: none;
   border-radius: 18px 18px 0 0; font: 16px system-ui, sans-serif; color: #f3f0e8; }
-.family-chat header { display: flex; align-items: center; padding: 10px 14px; font-weight: 700; }
-.family-chat header span { flex: 1; letter-spacing: 1px; }
+.family-chat header { padding: 6px 14px 0; font-size: 13px; font-weight: 700; letter-spacing: 1px; opacity: 0.7; }
 .family-chat button { font: inherit; font-weight: 700; color: #f3f0e8; background: #2c3570;
   border: none; border-radius: 10px; padding: 8px 14px; cursor: pointer; }
 .family-chat .lines { flex: 1; overflow-y: auto; padding: 4px 14px; }
@@ -24,7 +26,7 @@ const STYLE = `
 .family-chat .line b { margin-right: 6px; }
 .family-chat .line time { margin-left: 6px; font-size: 12px; opacity: 0.5; }
 .family-chat .empty { opacity: 0.6; text-align: center; margin-top: 24px; }
-.family-chat form { display: flex; gap: 8px; padding: 10px 14px calc(10px + env(safe-area-inset-bottom)); }
+.family-chat form { display: flex; gap: 8px; padding: 6px 14px calc(8px + env(safe-area-inset-bottom)); }
 .family-chat input { flex: 1; min-width: 0; font: inherit; font-size: 16px; color: #f3f0e8;
   background: #1b2147; border: 1px solid #4a5596; border-radius: 10px; padding: 8px 10px; }
 .family-chat form button { background: #2fae7c; }
@@ -38,7 +40,6 @@ export class ChatPanel {
     constructor(
         private readonly who: (line: ChatLine) => ChatSpeaker,
         private readonly send: (text: string) => void,
-        private readonly onClose: () => void,
     ) {}
 
     get isOpen(): boolean {
@@ -60,11 +61,11 @@ export class ChatPanel {
         this.scrollToEnd();
     }
 
+    /** Hide the box when leaving the family room (there is no close button for the player). */
     close(): void {
         if (!this.root) return;
         this.root.remove();
         this.root = this.list = this.field = null;
-        this.onClose();
     }
 
     private build(): void {
@@ -77,13 +78,7 @@ export class ChatPanel {
         const root = document.createElement('div');
         root.className = 'family-chat';
         const header = document.createElement('header');
-        const title = document.createElement('span');
-        title.textContent = 'TRÒ CHUYỆN';
-        const close = document.createElement('button');
-        close.type = 'button';
-        close.textContent = 'ĐÓNG';
-        close.onclick = () => this.close();
-        header.append(title, close);
+        header.textContent = 'TRÒ CHUYỆN';
 
         const list = document.createElement('div');
         list.className = 'lines';
