@@ -44,6 +44,8 @@ export interface MemberState {
     voice: boolean;
     /** Pressed "ready" and waiting for a race. */
     ready: boolean;
+    /** In the race going on now (countdown included) and not out yet. */
+    racing: boolean;
 }
 
 export type ClientMessage =
@@ -112,7 +114,7 @@ export class RoomCore {
         const online = this.conns().filter((c) => c.member);
         return MEMBERS.flatMap((id) => {
             const c = online.find((o) => o.member === id);
-            return c ? [{ id, voice: c.voice, ready: c.ready }] : [];
+            return c ? [{ id, voice: c.voice, ready: c.ready, racing: this.racing(id) }] : [];
         });
     }
 
@@ -265,8 +267,9 @@ export class RoomCore {
         if (race.players.every((p) => race.results[p])) {
             this.broadcast({ t: 'race-over', id: race.id, results: race.results });
             this.race = null;
-            this.tryStartRace(); // others may have got ready meanwhile
         }
+        this.broadcastMembers(); // who is still racing changed
+        if (!this.race) this.tryStartRace(); // others may have got ready meanwhile
     }
 }
 

@@ -696,7 +696,7 @@ export class GameRoot extends Component {
         this.drawMicButton(root, f, y0);
         makeButton(root, 'SẴN SÀNG ĐUA', 0, y0 - 110, 440, 90, () => { f.setReady(true); this.showWaitingRoom(); },
             { color: PALETTE.buttonAccent });
-        makeLabel(root, RACE_RULE_TEXT, 0, y0 - 180, { size: 24, color: PALETTE.textDim });
+        this.drawRaceRule(root, f, y0 - 180);
         makeButton(root, 'ĐĂNG XUẤT', 0, y0 - 260, 300, 80, () => { f.logout(); this.showPinPad(); });
         makeButton(root, 'MENU', 0, -h / 2 + 110, 300, 90, () => { if (f.ready) f.setReady(false); this.showMenu(); });
     }
@@ -713,16 +713,33 @@ export class GameRoot extends Component {
         makeLabel(root, 'PHÒNG CHỜ', 0, h / 2 - 140, { size: 60, bold: true });
         const ready = f.members.filter((m) => m.ready).length;
         const note = !f.ready ? 'Bạn chưa sẵn sàng.'
-            : ready < RACE_MIN_PLAYERS ? `Đang chờ thêm người... (${ready}/${RACE_MIN_PLAYERS})`
-                : 'Đủ người! Chuẩn bị đếm ngược...';
+            : this.racers(f).length > 0 ? 'Cuộc đua đang diễn ra. Chờ...'
+                : ready < RACE_MIN_PLAYERS ? `Đang chờ thêm người... (${ready}/${RACE_MIN_PLAYERS})`
+                    : 'Đủ người! Chuẩn bị đếm ngược...';
         makeLabel(root, note, 0, h / 2 - 210, { size: 30, color: PALETTE.firefly });
         this.drawMemberCards(root, f, h / 2 - 420);
 
         const y0 = -80;
         this.drawMicButton(root, f, y0);
         if (!f.ready) makeButton(root, 'SẴN SÀNG ĐUA', 0, y0 - 110, 440, 90, () => f.setReady(true), { color: PALETTE.buttonAccent });
-        makeLabel(root, RACE_RULE_TEXT, 0, y0 - 180, { size: 24, color: PALETTE.textDim });
+        this.drawRaceRule(root, f, y0 - 180);
         makeButton(root, 'HỦY', 0, -h / 2 + 110, 300, 90, () => { f.setReady(false); this.showLobby(); });
+    }
+
+    /** Members in the race going on now (we are never one of them while in the lobby). */
+    private racers(f: FamilyLink): string[] {
+        return f.members.filter((m) => m.racing).map((m) => HEROES.find((h) => h.id === m.id)?.name ?? m.id);
+    }
+
+    /** How races start, or that one is on and the newcomer has to wait for the next. */
+    private drawRaceRule(root: Node, f: FamilyLink, y: number): void {
+        const racers = this.racers(f);
+        if (racers.length > 0) {
+            makeLabel(root, `Cuộc đua đang diễn ra (${racers.join(', ')}). Chờ lượt sau nhé!`, 0, y,
+                { size: 26, bold: true, color: PALETTE.firefly, width: this.panelWidth - 60 });
+        } else {
+            makeLabel(root, RACE_RULE_TEXT, 0, y, { size: 24, color: PALETTE.textDim });
+        }
     }
 
     private drawMicButton(root: Node, f: FamilyLink, y: number): void {
@@ -742,7 +759,7 @@ export class GameRoot extends Component {
             const art = makeNode('Hero', card).addComponent(Graphics);
             drawHero(art, hero, 0, 45, 1.5, hex(skin.body), hex(skin.glow), { glow: member ? 1 : 0.2 });
             makeLabel(card, hero.name.toUpperCase(), 0, -70, { size: 34, bold: true, color: member ? PALETTE.text : PALETTE.textDim });
-            const status = !member ? 'VẮNG' : member.ready ? 'SẴN SÀNG' : member.voice ? 'ĐANG NÓI' : 'ONLINE';
+            const status = !member ? 'VẮNG' : member.racing ? 'ĐANG ĐUA' : member.ready ? 'SẴN SÀNG' : member.voice ? 'ĐANG NÓI' : 'ONLINE';
             makeLabel(card, status, 0, -115, { size: 22, bold: true, color: member ? PALETTE.firefly : PALETTE.textDim });
             // Whether we can actually hear them: shows a network problem instead of silence.
             const link = member?.voice && f.voiceOn && hero.id !== f.me ? f.peerState(hero.id) : null;

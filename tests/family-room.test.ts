@@ -78,7 +78,7 @@ test('the voice flag is shared with everyone', async () => {
     const dad = await r.connect('111111');
     const khoi = await r.connect('222222');
     await r.say(dad, { t: 'voice', on: true });
-    assert.deepEqual(khoi.last('members')?.members, [{ id: 'bo', voice: true, ready: false }, { id: 'khoi', voice: false, ready: false }]);
+    assert.deepEqual(khoi.last('members')?.members, [{ id: 'bo', voice: true, ready: false, racing: false }, { id: 'khoi', voice: false, ready: false, racing: false }]);
 });
 
 test('a race needs two ready members, then counts down 10 s with them', async () => {
@@ -163,6 +163,26 @@ test('a race ends when all of its players report, dropouts count as leaving', as
     assert.ok(over);
     assert.equal(over.results.nguyen?.left, true);
     assert.deepEqual(rankRace(over.results).map((e) => e.id), ['khoi', 'bo', 'nguyen']);
+});
+
+test('everyone sees who is racing, so a late arrival knows to wait', async () => {
+    const r = room();
+    const dad = await r.connect('111111');
+    const khoi = await r.connect('222222');
+    await r.say(dad, { t: 'ready', on: true });
+    await r.say(khoi, { t: 'ready', on: true });
+    const race = dad.last('race')!.race;
+    r.tick(RACE_COUNTDOWN_MS + 5000);
+    const nguyen = await r.connect('333333');
+    const racing = () => nguyen.last('members')?.members.filter((m) => m.racing).map((m) => m.id);
+    assert.deepEqual(nguyen.last('welcome')?.members.filter((m) => m.racing).map((m) => m.id), ['bo', 'khoi']);
+    await r.say(nguyen, { t: 'ready', on: true });
+    assert.equal(nguyen.last('race'), undefined, 'the race already started: wait for the next one');
+
+    await r.say(dad, { t: 'race-result', id: race.id, result: { height: 5, score: 10, time: 15, left: false } });
+    assert.deepEqual(racing(), ['khoi'], 'Bố is out');
+    await r.say(khoi, { t: 'race-result', id: race.id, result: { height: 9, score: 30, time: 19, left: false } });
+    assert.deepEqual(racing(), [], 'the race is over');
 });
 
 test('the race ranking puts the highest climb first and dropouts last', () => {
