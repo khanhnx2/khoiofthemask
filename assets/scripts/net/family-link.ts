@@ -20,6 +20,8 @@ const PIN_KEY = 'khoi-family-pin';
 const CALL_KEY = 'khoi-family-call';
 /** 'on' while this device wants notifications. */
 const PUSH_KEY = 'khoi-family-push';
+/** Members whose sound this device does not play (comma list): people sitting next to it, to stop the echo. */
+const MUTED_KEY = 'khoi-family-muted';
 /** The camera turns itself off after this long with no tap, key or screen change (the SFU costs money). */
 export const IDLE_CALL_MS = 30 * 60 * 1000;
 const IDLE_CHECK_MS = 30 * 1000;
@@ -122,6 +124,19 @@ export class FamilyLink {
     stream(id: MemberId): MediaStream | null {
         if (!this.call) return null;
         return id === this.me ? this.call.local : this.call.remote.get(id) ?? null;
+    }
+
+    /** This device does not play the member's sound (their picture still shows). */
+    isMuted(id: MemberId): boolean {
+        return (this.storage.getItem(MUTED_KEY) ?? '').split(',').includes(id);
+    }
+
+    /** Stop or restart playing a member's sound here; remembered on this device. */
+    toggleMute(id: MemberId): void {
+        const muted = (this.storage.getItem(MUTED_KEY) ?? '').split(',').filter((m) => m && m !== id);
+        if (!this.isMuted(id)) muted.push(id);
+        this.storage.setItem(MUTED_KEY, muted.join(','));
+        this.listener.changed();
     }
 
     /** Join the video call (asks for the camera and microphone) or leave it. */

@@ -920,18 +920,24 @@ export class GameRoot extends Component {
         const cardColor = { khoi: PALETTE.heroBoy, nguyen: PALETTE.heroGirl, bo: PALETTE.heroDad };
         HEROES.forEach((hero, i) => {
             const member = f.members.find((m) => m.id === hero.id);
-            const card = makeButton(root, '', memberCardX(i), y, 200, 300, () => undefined,
+            // Tap someone in the call to stop playing their sound here: two devices side by side echo.
+            const hearable = f.callOn && hero.id !== f.me && !!member?.call;
+            const card = makeButton(root, '', memberCardX(i), y, 200, 300, () => { if (hearable) f.toggleMute(hero.id); },
                 { color: member ? cardColor[hero.id] : PALETTE.button });
             const art = makeNode('Hero', card).addComponent(Graphics);
             drawHero(art, hero, 0, 45, 1.5, hex(skin.body), hex(skin.glow), { glow: member ? 1 : 0.2 });
             makeLabel(card, hero.name.toUpperCase(), 0, -70, { size: 34, bold: true, color: member ? PALETTE.text : PALETTE.textDim });
             const status = !member ? 'VẮNG' : member.racing ? 'ĐANG ĐUA' : member.ready ? 'SẴN SÀNG' : member.call ? 'ĐANG GỌI' : 'ONLINE';
-            makeLabel(card, status, 0, -115, { size: 22, bold: true, color: member ? PALETTE.firefly : PALETTE.textDim });
+            makeLabel(card, status, 0, -108, { size: 22, bold: true, color: member ? PALETTE.firefly : PALETTE.textDim });
             // While their picture has not arrived, say why instead of showing nothing.
             const waiting = f.callOn && member?.call && !f.stream(hero.id);
             const failed = f.callState === 'failed' || f.callState === 'disconnected';
             if (waiting || (hero.id === f.me && f.callOn && f.callState !== 'connected')) {
-                makeLabel(card, failed ? 'LỖI MẠNG' : 'ĐANG NỐI...', 0, -142, { size: 18, bold: true, color: PALETTE.spike });
+                makeLabel(card, failed ? 'LỖI MẠNG' : 'ĐANG NỐI...', 0, -136, { size: 18, bold: true, color: PALETTE.spike });
+            } else if (hearable && f.isMuted(hero.id)) {
+                makeLabel(card, 'ĐÃ TẮT TIẾNG', 0, -136, { size: 18, bold: true, color: PALETTE.spike });
+            } else if (hearable) {
+                makeLabel(card, 'Chạm để tắt tiếng', 0, -136, { size: 16, color: PALETTE.textDim });
             }
         });
     }
@@ -958,7 +964,7 @@ export class GameRoot extends Component {
             } else if (racing && hero.id !== me && this.race!.info.players.includes(hero.id)) {
                 rect = { x: half - 85, y: raceTop - RACE_TILE.h / 2 - raceRow++ * (RACE_TILE.h + 12), ...RACE_TILE };
             }
-            list.push({ key: hero.id, stream, rect, mine: hero.id === me });
+            list.push({ key: hero.id, stream, rect, mine: hero.id === me, muted: f.isMuted(hero.id) });
         });
         tiles.update(list);
     }

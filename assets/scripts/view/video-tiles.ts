@@ -20,6 +20,8 @@ export interface Tile {
     rect: TileRect | null;
     /** Our own camera: mirrored, and muted so we do not hear ourselves. */
     mine: boolean;
+    /** The player turned this member's sound off (they sit next to each other). */
+    muted: boolean;
 }
 
 export class VideoTiles {
@@ -75,7 +77,7 @@ export class VideoTiles {
             document.body.append(el);
             this.els.set(tile.key, el);
         }
-        el.muted = tile.mine;
+        el.muted = tile.mine || tile.muted;
         el.style.transform = tile.mine ? 'scaleX(-1)' : '';
         if (el.srcObject !== tile.stream) {
             el.srcObject = tile.stream;
