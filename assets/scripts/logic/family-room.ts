@@ -1,5 +1,5 @@
 /**
- * The family room: who is online, voice chat signalling and 3-player races.
+ * The family room: who is online, who is in the video call, chat and 3-player races.
  * Shared by the Cloudflare server (which runs RoomCore) and the game (which speaks
  * the same messages). Pure TypeScript: no Cloudflare, browser or cc imports.
  */
@@ -10,11 +10,21 @@ export type MemberId = 'bo' | 'khoi' | 'nguyen';
 export const MEMBERS: readonly MemberId[] = ['bo', 'khoi', 'nguyen'];
 
 /**
- * Voice chat switch, for the server and the game. Off: no mic button, the server ignores mic
- * requests and voice signalling (so even older game versions cannot talk) and hands out no
- * TURN relays, which cost money. Set back to true (and deploy both) to bring voice back.
+ * Video call switch, for the server and the game. Off: no camera button, and the server refuses
+ * calls (no SFU access, no TURN relays), which cost money. Calls also need the server's SFU app
+ * secrets. Set to false (and deploy both) to turn calls off again.
  */
-export const VOICE_ENABLED = false;
+export const CALLS_ENABLED = true;
+
+/**
+ * Someone in the video call: the media goes through the Cloudflare Realtime SFU, so the room only
+ * tells the others which SFU session holds that member's camera and microphone tracks.
+ */
+export interface CallInfo {
+    session: string;
+    /** Track names in that session (one audio, one video). */
+    tracks: string[];
+}
 
 /** A race starts once this many members are ready. */
 export const RACE_MIN_PLAYERS = 2;
@@ -49,7 +59,8 @@ const LEFT_RESULT: RaceResult = { height: 0, score: 0, time: 0, left: true };
 
 export interface MemberState {
     id: MemberId;
-    voice: boolean;
+    /** In the video call (null: not). */
+    call: CallInfo | null;
     /** Pressed "ready" and waiting for a race. */
     ready: boolean;
     /** In the race going on now (countdown included) and not out yet. */
@@ -110,9 +121,9 @@ export const WAITING_NOTE_MS = 60 * 1000;
 
 export type ClientMessage =
     | { t: 'hello'; pin: string }
-    | { t: 'voice'; on: boolean }
+    /** Joined the video call with these SFU tracks, or left it (null). */
+    | { t: 'call'; call: CallInfo | null }
     | { t: 'ready'; on: boolean }
-    | { t: 'signal'; to: MemberId; data: unknown }
     | { t: 'pos'; x: number; y: number }
     | { t: 'race-result'; id: number; result: RaceResult }
     | { t: 'chat'; text: string }
@@ -123,11 +134,14 @@ export type ClientMessage =
     | { t: 'away'; on: boolean };
 
 export type ServerMessage =
-    | { t: 'welcome'; you: MemberId; members: MemberState[]; iceServers: unknown[]; chat: ChatLine[]; pushKey: string | null }
+    | {
+        t: 'welcome'; you: MemberId; members: MemberState[]; iceServers: unknown[]; chat: ChatLine[]; pushKey: string | null;
+        /** Video calls are available (switched on and the server has an SFU app). */
+        calls: boolean;
+    }
     | { t: 'members'; members: MemberState[] }
     | { t: 'bad-pin' }
     | { t: 'kicked' }
-    | { t: 'signal'; from: MemberId; data: unknown }
     | { t: 'race'; race: RaceInfo }
     | { t: 'pos'; from: MemberId; x: number; y: number }
     | { t: 'race-result'; from: MemberId; result: RaceResult }
@@ -142,7 +156,7 @@ export const CLOSE_KICKED = 4002;
 /** One open connection, as the room sees it. */
 export interface RoomConn {
     member: MemberId | null;
-    voice: boolean;
+    call: CallInfo | null;
     ready: boolean;
     /** The game is in the background: the member gets notifications as if they were gone. */
     away: boolean;
@@ -176,7 +190,8 @@ export interface RoomStore {
  * Room rules:
  * - a connection joins by sending the PIN of one member;
  * - one connection per member: a newer login takes over and the older one is logged out;
- * - signalling and race positions are relayed between members; chat lines go to everyone and the
+ * - members in the video call tell the room their SFU tracks, and everyone sees who is in it;
+ * - race positions are relayed between members; chat lines go to everyone and the
  *   latest ones are kept for whoever logs in later;
  * - once at least two members are ready, a race counts down and starts with them; anyone who
  *   gets ready during the countdown joins it; it ends when all of its players report a result;
@@ -199,7 +214,8 @@ export class RoomCore {
         private readonly random: () => number = Math.random,
         private readonly store: RoomStore | null = null,
         private readonly push: RoomPush | null = null,
-        private readonly voice: boolean = VOICE_ENABLED,
+        /** Video calls are available: switched on and the server has an SFU app. */
+        private readonly calls: boolean = false,
     ) {
         // The server may sleep during a countdown or a long race: pick up the race where it was.
         const saved = store?.load();
@@ -220,7 +236,7 @@ export class RoomCore {
         const online = this.conns().filter((c) => c.member);
         return MEMBERS.flatMap((id) => {
             const c = online.find((o) => o.member === id);
-            return c ? [{ id, voice: c.voice, ready: c.ready, racing: this.racing(id) }] : [];
+            return c ? [{ id, call: c.call, ready: c.ready, racing: this.racing(id) }] : [];
         });
     }
 
@@ -250,9 +266,9 @@ export class RoomCore {
         const me = conn.member;
         if (!me) return; // everything else needs a login
         switch (msg.t) {
-            case 'voice':
-                // Voice switched off: nobody counts as talking, so no game sets up audio links.
-                conn.voice = this.voice && !!msg.on;
+            case 'call':
+                // Calls off: nobody counts as in the call, so no game pulls anyone's tracks.
+                conn.call = this.calls ? cleanCall(msg.call) : null;
                 this.broadcastMembers();
                 break;
             case 'ready':
@@ -263,12 +279,6 @@ export class RoomCore {
                 // Still waiting (no race took them in): call the others to the waiting room.
                 if (conn.ready && !this.liveRace()) this.noteWaiting(me);
                 break;
-            case 'signal': {
-                if (!this.voice) break;
-                const to = this.find(msg.to);
-                if (to && to !== conn) to.send({ t: 'signal', from: me, data: msg.data });
-                break;
-            }
             case 'pos':
                 if (this.race && this.race.players.includes(me)) {
                     this.broadcast({ t: 'pos', from: me, x: Number(msg.x), y: Number(msg.y) }, conn);
@@ -324,18 +334,18 @@ export class RoomCore {
         const old = this.find(member);
         if (old && old !== conn) {
             old.member = null;
-            old.voice = false;
+            old.call = null;
             old.ready = false;
             old.send({ t: 'kicked' });
             old.close(CLOSE_KICKED, 'logged in elsewhere');
         }
         conn.member = member;
-        conn.voice = false;
+        conn.call = null;
         conn.ready = false;
         conn.away = false;
         conn.send({
-            t: 'welcome', you: member, members: this.members(), iceServers: this.voice ? await this.iceServers() : [], chat: this.chat,
-            pushKey: this.push?.key ?? null,
+            t: 'welcome', you: member, members: this.members(), iceServers: this.calls ? await this.iceServers() : [], chat: this.chat,
+            pushKey: this.push?.key ?? null, calls: this.calls,
         });
         this.broadcast({ t: 'members', members: this.members() }, conn);
         // Someone dropping out of a race (by being logged out) counts as leaving it.
@@ -345,7 +355,7 @@ export class RoomCore {
     onClose(conn: RoomConn): void {
         const me = conn.member;
         conn.member = null;
-        conn.voice = false;
+        conn.call = null;
         conn.ready = false;
         if (!me) return;
         this.broadcastMembers();
@@ -455,6 +465,15 @@ export class RoomCore {
 
 function memberName(id: MemberId): string {
     return HEROES.find((h) => h.id === id)?.name ?? id;
+}
+
+/** Call details from a client, checked: SFU session ids and track names are short plain tokens. */
+function cleanCall(raw: unknown): CallInfo | null {
+    const call = raw as CallInfo | null;
+    const token = (v: unknown) => typeof v === 'string' && /^[\w-]{1,100}$/.test(v);
+    if (!call || !token(call.session) || !Array.isArray(call.tracks)) return null;
+    if (call.tracks.length < 1 || call.tracks.length > 4 || !call.tracks.every(token)) return null;
+    return { session: call.session, tracks: [...call.tracks] };
 }
 
 /** A subscription from a client, checked: push services are always https. */

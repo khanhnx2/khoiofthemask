@@ -9,5 +9,5 @@
         "types": ["node"],
         "skipLibCheck": true
     },
-    "include": ["./**/*.ts", "../assets/scripts/logic/**/*.ts", "../server/src/web-push.ts"]
+    "include": ["./**/*.ts", "../assets/scripts/logic/**/*.ts", "../server/src/web-push.ts", "../server/src/sfu-proxy.ts"]
 }

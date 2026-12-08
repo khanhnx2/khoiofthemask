@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-    CHAT_HISTORY, CHAT_MAX_LENGTH, CLOSE_BAD_PIN, CLOSE_KICKED, MemberId, RACE_COUNTDOWN_MS, SavedRoom, RoomConn, RoomCore, ServerMessage, parsePins, rankRace,
+    CHAT_HISTORY, CHAT_MAX_LENGTH, CallInfo, CLOSE_BAD_PIN, CLOSE_KICKED, MemberId, RACE_COUNTDOWN_MS, SavedRoom, RoomConn, RoomCore, ServerMessage, parsePins, rankRace,
 } from '../assets/scripts/logic/family-room';
 
 // Test-only PINs; the real ones live only in the server's secret store.
@@ -9,7 +9,7 @@ const PINS: Record<string, MemberId> = { '111111': 'bo', '222222': 'khoi', '3333
 
 class FakeConn implements RoomConn {
     member: MemberId | null = null;
-    voice = false;
+    call: CallInfo | null = null;
     ready = false;
     away = false;
     inbox: ServerMessage[] = [];
@@ -21,12 +21,12 @@ class FakeConn implements RoomConn {
     }
 }
 
-/** A room with voice chat on (the rules for when it is switched back on), unless `voice` is false. */
-function room(voice = true) {
+/** A room with video calls available, unless `calls` is false. */
+function room(calls = true) {
     const conns: FakeConn[] = [];
     let t = 1000;
     const core = new RoomCore(PINS, () => conns.filter((c) => c.closed === null), async () => [{ urls: 'stun:x' }], () => t, () => 0.5,
-        null, null, voice);
+        null, null, calls);
     const connect = async (pin: string) => {
         const c = new FakeConn();
         conns.push(c);
@@ -62,26 +62,29 @@ test('logging in again elsewhere logs the older connection out', async () => {
     assert.deepEqual(khoiMembers.last('members')?.members.map((m) => m.id), ['khoi', 'nguyen']);
 });
 
-test('signals reach only the member they are addressed to, and only after login', async () => {
+test('who is in the video call, and with which SFU tracks, is shared with everyone', async () => {
     const r = room();
     const dad = await r.connect('111111');
     const khoi = await r.connect('222222');
-    const nguyen = await r.connect('333333');
-    await r.say(dad, { t: 'signal', to: 'khoi', data: { sdp: 'offer' } });
-    assert.deepEqual(khoi.last('signal'), { t: 'signal', from: 'bo', data: { sdp: 'offer' } });
-    assert.equal(nguyen.last('signal'), undefined);
+    assert.equal(dad.last('welcome')?.calls, true);
+    const call = { session: 'sess-1', tracks: ['audio', 'video'] };
+    await r.say(dad, { t: 'call', call });
+    assert.deepEqual(khoi.last('members')?.members, [
+        { id: 'bo', call, ready: false, racing: false }, { id: 'khoi', call: null, ready: false, racing: false },
+    ]);
+    await r.say(dad, { t: 'call', call: null });
+    assert.equal(khoi.last('members')?.members[0].call, null, 'left the call');
 
-    const anon = new FakeConn();
-    await r.core.onMessage(anon, JSON.stringify({ t: 'signal', to: 'khoi', data: 'x' }));
-    assert.equal(khoi.inbox.filter((m) => m.t === 'signal').length, 1, 'not logged in: nothing relayed');
-});
+    // Bad call details count as not being in the call.
+    for (const bad of [{ session: 'a b', tracks: ['audio'] }, { session: 's', tracks: [] }, { session: 's', tracks: ['<x>'] }, 'x']) {
+        await r.say(dad, { t: 'call', call: bad });
+        assert.equal(khoi.last('members')?.members[0].call, null, JSON.stringify(bad));
+    }
 
-test('the voice flag is shared with everyone', async () => {
-    const r = room();
-    const dad = await r.connect('111111');
-    const khoi = await r.connect('222222');
-    await r.say(dad, { t: 'voice', on: true });
-    assert.deepEqual(khoi.last('members')?.members, [{ id: 'bo', voice: true, ready: false, racing: false }, { id: 'khoi', voice: false, ready: false, racing: false }]);
+    // Leaving the room ends the call too.
+    await r.say(dad, { t: 'call', call });
+    r.core.onClose(dad);
+    assert.deepEqual(khoi.last('members')?.members.map((m) => m.id), ['khoi']);
 });
 
 test('a race needs two ready members, then counts down 10 s with them', async () => {
@@ -385,13 +388,12 @@ test('emotes go to the other players of the race only, and only known ones', asy
     assert.equal(dad.last('emote'), undefined);
 });
 
-test('with voice chat switched off, nobody talks, no signals pass and no relays are handed out', async () => {
+test('with video calls off, nobody joins the call and no relays are handed out', async () => {
     const r = room(false);
     const dad = await r.connect('111111');
     const khoi = await r.connect('222222');
+    assert.equal(dad.last('welcome')?.calls, false);
     assert.deepEqual(dad.last('welcome')?.iceServers, []);
-    await r.say(dad, { t: 'voice', on: true });
-    assert.equal(khoi.last('members')?.members.find((m) => m.id === 'bo')?.voice, false);
-    await r.say(dad, { t: 'signal', to: 'khoi', data: { sdp: 'offer' } });
-    assert.equal(khoi.last('signal'), undefined);
+    await r.say(dad, { t: 'call', call: { session: 's', tracks: ['audio', 'video'] } });
+    assert.equal(khoi.last('members')?.members.find((m) => m.id === 'bo')?.call, null);
 });

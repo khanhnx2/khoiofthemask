@@ -4,9 +4,10 @@ import {
 } from 'cc';
 import { EDITOR } from 'cc/env';
 import { EndlessGenerator } from './logic/endless-generator';
-import { ChatLine, EMOTES, EmoteId, MEMBERS, MemberId, RACE_MIN_PLAYERS, RaceInfo, RaceResult, VOICE_ENABLED, rankRace } from './logic/family-room';
+import { ChatLine, EMOTES, EmoteId, MEMBERS, MemberId, RACE_MIN_PLAYERS, RaceInfo, RaceResult, CALLS_ENABLED, rankRace } from './logic/family-room';
 import { FamilyLink, familyServerUrl } from './net/family-link';
 import { ChatPanel, ChatSpeaker } from './view/chat-panel';
+import { Tile, TileRect, VideoTiles } from './view/video-tiles';
 import { DeathCause, GameSession, SessionEvent } from './logic/game-session';
 import { parseLevel } from './logic/level-parser';
 import { LEVEL_COUNT, getLevel, levelSummary } from './logic/levels';
@@ -79,6 +80,14 @@ interface RaceState {
 const RACE_POS_INTERVAL = 0.1;
 /** Side of each opponent's square view, in design pixels. */
 const OPPONENT_SQUARE = 170;
+/** Size of each racer's video tile during a race (4:3, like the camera). */
+const RACE_TILE = { w: 150, h: 112 };
+
+/** Centre of the i-th member card in the family room. */
+function memberCardX(i: number): number {
+    return (i - (HEROES.length - 1) / 2) * 215;
+}
+
 /** Pause between two reactions from the same player, so a bubble can be read. */
 const EMOTE_COOLDOWN = 1;
 /** How long a reaction bubble stays up before fading. */
@@ -131,6 +140,8 @@ export class GameRoot extends Component {
     private race: RaceState | null = null;
     /** Docked under the family room screens; their buttons stay in the top two thirds. */
     private chatPanel: ChatPanel | null = null;
+    /** The video call's pictures, laid over the game. */
+    private videoTiles: VideoTiles | null = null;
 
     onLoad(): void {
         this.setupResolution();
@@ -148,6 +159,8 @@ export class GameRoot extends Component {
         if (FamilyLink.supported()) {
             this.family = this.createFamilyLink();
             this.chatPanel = new ChatPanel((line) => this.chatSpeaker(line), (text) => this.family?.sendChat(text));
+            this.videoTiles = new VideoTiles(() => ({ width: this.width, height: this.height }));
+            window.addEventListener('resize', () => this.layoutVideo());
         }
         // Opened from a notification: go straight to the family room.
         if (this.family && typeof location !== 'undefined' && location.hash === '#family') this.showFamily();
@@ -360,6 +373,7 @@ export class GameRoot extends Component {
         // No pausing in a race: the others keep running. The live standings sit there instead.
         if (!this.race) makeButton(this.hudLayer, 'II', half - 56, top, 72, 72, () => this.setPaused(true), { textSize: 30 });
         else this.buildRaceBoard(this.race, top - 100, half);
+        this.layoutVideo();
     }
 
     private buildRaceBoard(race: RaceState, y: number, half: number): void {
@@ -516,9 +530,10 @@ export class GameRoot extends Component {
 
     private screen(name: string, dim = true): Node {
         this.familyScreen = null;
-        this.family?.noteActivity(); // a new screen counts as activity for the idle mic
-        // The chat box belongs to the family room screens only.
+        this.family?.noteActivity(); // a new screen counts as activity for the idle camera
+        // The chat box belongs to the family room screens only; the video moves off this screen.
         if (name !== 'FamilyLobby' && name !== 'FamilyWaiting') this.chatPanel?.close();
+        this.layoutVideo();
         this.uiLayer.destroyAllChildren();
         return makeOverlay(this.uiLayer, name, this.width, this.height, dim ? withAlpha(PALETTE.backgroundDeep, 225) : null);
     }
@@ -709,9 +724,10 @@ export class GameRoot extends Component {
                 if (!f) return;
                 // Logging in as a member also plays as that member's hero.
                 if (f.me && this.save.hero.id !== f.me) this.save.selectHero(f.me);
-                this.sound.setVoiceActive(f.voiceOn);
+                this.sound.setVoiceActive(f.callOn);
                 if (this.familyScreen === 'pin' && f.loggedIn) this.showLobby();
                 else this.refreshFamilyScreen();
+                this.layoutVideo();
             },
             kicked: () => this.onKicked(),
             badPin: () => {
@@ -832,6 +848,7 @@ export class GameRoot extends Component {
         this.drawMemberCards(root, f, top - 300);
         this.drawSwitches(root, f, top - ROOM_MIC);
         this.chatPanel?.open(f.chat);
+        this.layoutVideo(); // camera pictures over the member cards
         return top;
     }
 
@@ -881,41 +898,69 @@ export class GameRoot extends Component {
         }
     }
 
-    /** The mic switch and the notifications switch, side by side, with the latest problem above them. */
+    /** The camera switch and the notifications switch, side by side, with the latest problem above them. */
     private drawSwitches(root: Node, f: FamilyLink, y: number): void {
-        // With voice chat switched off there is no mic button; notifications take the row alone.
-        if (VOICE_ENABLED) {
-            makeButton(root, f.voiceOn ? 'TẮT MIC' : 'BẬT MIC', -170, y, 300, 90, () => { void f.setVoice(!f.voiceOn); },
-                { color: f.voiceOn ? PALETTE.buttonAccent : PALETTE.buttonGood });
+        // With video calls switched off there is no camera button; notifications take the row alone.
+        if (CALLS_ENABLED) {
+            const label = f.callStarting ? 'ĐANG MỞ...' : f.callOn ? 'TẮT CAMERA' : 'BẬT CAMERA';
+            makeButton(root, label, -170, y, 300, 90, () => { void f.setCall(!f.callOn); },
+                { color: f.callOn ? PALETTE.buttonAccent : PALETTE.buttonGood, textSize: 28, disabled: f.callStarting });
         }
-        makeButton(root, f.pushOn ? 'TẮT THÔNG BÁO' : 'BẬT THÔNG BÁO', VOICE_ENABLED ? 170 : 0, y, VOICE_ENABLED ? 300 : 440, 90,
+        makeButton(root, f.pushOn ? 'TẮT THÔNG BÁO' : 'BẬT THÔNG BÁO', CALLS_ENABLED ? 170 : 0, y, CALLS_ENABLED ? 300 : 440, 90,
             () => { void f.setPush(!f.pushOn); },
             { color: f.pushOn ? PALETTE.buttonAccent : PALETTE.buttonGood, textSize: 26 });
-        const problem = f.voiceError || f.pushError;
+        const problem = f.callError || f.pushError;
         // Centred in the 45-pixel gap between the member cards and the switches.
         if (problem) makeLabel(root, problem, 0, y + 68, { size: 22, color: PALETTE.spike, width: this.panelWidth - 60 });
     }
 
-    /** One card per family member: online or not, ready, talking, and whether we hear them. */
+    /** One card per family member: online or not, ready, in the call; their camera covers the picture. */
     private drawMemberCards(root: Node, f: FamilyLink, y: number): void {
         const skin = this.save.skin;
         const cardColor = { khoi: PALETTE.heroBoy, nguyen: PALETTE.heroGirl, bo: PALETTE.heroDad };
         HEROES.forEach((hero, i) => {
             const member = f.members.find((m) => m.id === hero.id);
-            const card = makeButton(root, '', (i - (HEROES.length - 1) / 2) * 215, y, 200, 300, () => undefined,
+            const card = makeButton(root, '', memberCardX(i), y, 200, 300, () => undefined,
                 { color: member ? cardColor[hero.id] : PALETTE.button });
             const art = makeNode('Hero', card).addComponent(Graphics);
             drawHero(art, hero, 0, 45, 1.5, hex(skin.body), hex(skin.glow), { glow: member ? 1 : 0.2 });
             makeLabel(card, hero.name.toUpperCase(), 0, -70, { size: 34, bold: true, color: member ? PALETTE.text : PALETTE.textDim });
-            const status = !member ? 'VẮNG' : member.racing ? 'ĐANG ĐUA' : member.ready ? 'SẴN SÀNG' : member.voice ? 'ĐANG NÓI' : 'ONLINE';
+            const status = !member ? 'VẮNG' : member.racing ? 'ĐANG ĐUA' : member.ready ? 'SẴN SÀNG' : member.call ? 'ĐANG GỌI' : 'ONLINE';
             makeLabel(card, status, 0, -115, { size: 22, bold: true, color: member ? PALETTE.firefly : PALETTE.textDim });
-            // Whether we can actually hear them: shows a network problem instead of silence.
-            const link = member?.voice && f.voiceOn && hero.id !== f.me ? f.peerState(hero.id) : null;
-            if (link) {
-                const text = link === 'connected' ? 'NGHE ĐƯỢC' : link === 'failed' || link === 'disconnected' ? 'LỖI MẠNG' : 'ĐANG NỐI...';
-                makeLabel(card, text, 0, -142, { size: 18, bold: true, color: link === 'connected' ? PALETTE.exit : PALETTE.spike });
+            // While their picture has not arrived, say why instead of showing nothing.
+            const waiting = f.callOn && member?.call && !f.stream(hero.id);
+            const failed = f.callState === 'failed' || f.callState === 'disconnected';
+            if (waiting || (hero.id === f.me && f.callOn && f.callState !== 'connected')) {
+                makeLabel(card, failed ? 'LỖI MẠNG' : 'ĐANG NỐI...', 0, -142, { size: 18, bold: true, color: PALETTE.spike });
             }
         });
+    }
+
+    /** Place the call's video: on the member cards in the room, small tiles while racing, sound only elsewhere. */
+    private layoutVideo(): void {
+        const f = this.family;
+        const tiles = this.videoTiles;
+        if (!f || !tiles) return;
+        const me = f.me;
+        const inRoom = this.familyScreen === 'lobby' || this.familyScreen === 'waiting';
+        const racing = !!this.race && !!this.session && this.familyScreen === null;
+        // Race tiles go down the right side, under the live standings.
+        const half = this.panelWidth / 2;
+        const raceTop = this.height / 2 - 56 - 100 - MEMBERS.length * 44 - 20;
+        let raceRow = 0;
+        const list: Tile[] = [];
+        HEROES.forEach((hero, i) => {
+            const stream = f.stream(hero.id);
+            if (!stream) return;
+            let rect: TileRect | null = null;
+            if (inRoom) {
+                rect = { x: memberCardX(i), y: this.height / 2 - 300 + 50, w: 180, h: 135 };
+            } else if (racing && hero.id !== me && this.race!.info.players.includes(hero.id)) {
+                rect = { x: half - 85, y: raceTop - RACE_TILE.h / 2 - raceRow++ * (RACE_TILE.h + 12), ...RACE_TILE };
+            }
+            list.push({ key: hero.id, stream, rect, mine: hero.id === me });
+        });
+        tiles.update(list);
     }
 
     /** Everyone online gets this at the same moment: same endless cave (seed), same countdown. */

@@ -28,19 +28,19 @@ Game arcade dọc cho điện thoại, làm bằng **Cocos Creator 3.8**. Bạn 
 | Chơi theo màn | 1000 màn, chia trang 20 màn. Qua màn để mở màn tiếp theo, mỗi màn có 3 sao. Màn 1–8 làm tay; màn 9–1000 được sinh tự động, càng về sau hang càng cao, càng nhiều dơi, tên, Bóng Tối, rắn và bom (từ màn 30), rắn cũng chạy nhanh hơn. |
 | Vô tận | Hang sinh ngẫu nhiên, càng lên cao càng nhiều dơi và tên. Bóng Tối tăng tốc dần. |
 | Đèn Lồng | Cửa hàng 5 màu đèn, mua bằng xu. |
-| Gia Đình | Phòng riêng cho Bố, Khôi và Nguyên: nói chuyện bằng giọng nói và đua Vô Tận cùng nhau. Chỉ có trên bản web. |
+| Gia Đình | Phòng riêng cho Bố, Khôi và Nguyên: gọi video và đua Vô Tận cùng nhau. Chỉ có trên bản web. |
 
 Tiến trình (xu, sao, kỷ lục, đèn đã mua) được lưu trong `localStorage`.
 
-## Phòng gia đình (voice chat và đua 3 người)
+## Phòng gia đình (gọi video và đua 3 người)
 
 - **Đăng nhập:** bấm **GIA ĐÌNH** rồi nhập mã PIN 6 số của mình. Mỗi người một mã, và mã quyết định bạn là ai (nhân vật tự chuyển theo). Máy nhớ mã cho lần sau; bấm **ĐĂNG XUẤT** để quên mã.
-- **Một người, một máy:** nếu cùng một mã đăng nhập ở máy thứ hai, máy trước bị đăng xuất ngay (thoát voice, thoát cuộc đua) và hiện thông báo "ĐÃ ĐĂNG XUẤT".
-- **Voice chat (đang tạm tắt):** hiện không có nút mic và máy chủ chặn mọi kết nối giọng nói, kể cả từ bản game cũ, để không tốn tiền TURN. Muốn bật lại: đổi `VOICE_ENABLED` thành `true` trong [family-room.ts](../assets/scripts/logic/family-room.ts), rồi triển khai lại cả máy chủ (`npx wrangler deploy`) lẫn game. Khi bật, voice chạy như sau: mic tự bật ngay khi đăng nhập (lần đầu trình duyệt hỏi quyền dùng micro), nên cả nhà nói chuyện được cả lúc ngồi chờ trong phòng lẫn lúc đua. Bấm **TẮT MIC** để tắt; máy sẽ nhớ và lần sau không tự bật nữa cho tới khi bấm **BẬT MIC**. Thẻ nhân vật ghi VẮNG / ONLINE / ĐANG NÓI / SẴN SÀNG. Khi mic bật thì nhạc nền tắt hẳn để nghe rõ tiếng nhau (mic tắt thì nhạc nhỏ lại trong lúc đua). Dưới tên mỗi người có trạng thái âm thanh: NGHE ĐƯỢC, ĐANG NỐI... hoặc LỖI MẠNG (mạng chặn kết nối trực tiếp; bật TURN như hướng dẫn bên dưới). Nếu máy không phát tiếng của người khác, chạm vào màn hình một lần. Để đỡ tốn tiền đường truyền (TURN), máy nào để mic bật mà 30 phút liền không có thao tác gì (không chạm, không bấm phím, không đổi màn hình) sẽ tự tắt mic và báo "Mic tự tắt sau 30 phút không thao tác." Mic không tự bật lại, kể cả khi mạng nối lại, cho tới khi bấm **BẬT MIC**.
+- **Một người, một máy:** nếu cùng một mã đăng nhập ở máy thứ hai, máy trước bị đăng xuất ngay (thoát cuộc gọi, thoát cuộc đua) và hiện thông báo "ĐÃ ĐĂNG XUẤT".
+- **Gọi video:** trong phòng bấm **BẬT CAMERA** (lần đầu trình duyệt hỏi quyền dùng camera và micro). Máy nhớ lựa chọn: lần sau đăng nhập cuộc gọi tự mở lại cho tới khi bấm **TẮT CAMERA**. Hình nhỏ (320x240, 15 hình/giây) để đỡ tốn mạng. Hình mỗi người hiện ngay trên thẻ của họ ở phòng Gia Đình và phòng chờ (hình của bạn được lật như soi gương); trong lúc đua, hình của những người khác xếp dọc bên phải, dưới bảng xếp hạng. Ở các màn hình khác vẫn nghe được tiếng. Thẻ ghi ĐANG GỌI cho người đang mở camera, kèm ĐANG NỐI... hoặc LỖI MẠNG khi đường truyền có vấn đề. Khi đang gọi thì nhạc nền tắt hẳn. Nếu không nghe hay không thấy người khác, chạm vào màn hình một lần. Để đỡ tốn tiền, máy nào mở camera mà 30 phút liền không có thao tác gì (không chạm, không bấm phím, không đổi màn hình) sẽ tự tắt cuộc gọi và báo "Camera tự tắt sau 30 phút không thao tác."; cuộc gọi không tự mở lại cho tới khi bấm **BẬT CAMERA**. Hình và tiếng đi qua Cloudflare Realtime SFU: mỗi máy gửi lên một luồng, máy chủ chia cho những người còn lại. Gói miễn phí của Cloudflare có 1.000 GB mỗi tháng, quá mức đó mới tính tiền. Muốn tắt hẳn gọi video: đổi `CALLS_ENABLED` thành `false` trong [family-room.ts](../assets/scripts/logic/family-room.ts) rồi triển khai lại cả máy chủ lẫn game. Khi chưa lưu hai biến bí mật SFU bên dưới, nút vẫn hiện nhưng báo "Máy chủ chưa bật gọi video."
 - **Chat:** trong phòng Gia Đình và phòng chờ, hộp trò chuyện luôn nằm ở 1/3 dưới màn hình và không đóng được. Gõ tin rồi bấm **GỬI** (hoặc Enter). Máy chủ giữ 50 tin gần nhất nên ai vào sau vẫn đọc được. Hộp chat ẩn khi vào đua hay rời phòng, và hiện lại đủ tin nhắn khi quay về.
 - **Đua Vô Tận:** bấm **SẴN SÀNG ĐUA** để vào **PHÒNG CHỜ** ngay; phòng chờ cho biết đang có bao nhiêu người sẵn sàng. Bấm **HỦY** để thôi chờ. Nếu người khác đang đua, thẻ của họ ghi ĐANG ĐUA và phòng báo "Cuộc đua đang diễn ra. Chờ lượt sau nhé!"; người mới vào chờ cuộc sau. Khi có ít nhất 2 người sẵn sàng, những người đó được đưa vào cùng một hang Vô Tận (cùng hạt giống ngẫu nhiên) và đếm ngược 10 giây. Ai bấm sẵn sàng khi còn ít nhất 2 giây đếm ngược vẫn được vào cùng cuộc đua; muộn hơn thì chờ cuộc sau. Hết đếm ngược, Bóng Tối bắt đầu dâng ngay, kể cả khi chưa vuốt. Nhân vật của người khác hiện rõ trong hang cùng bạn, không có nút tạm dừng. Góc trên bên phải có bảng xếp hạng trực tiếp: ai đang dẫn đầu (tên màu vàng) và mỗi người đã leo được bao nhiêu mét; người đã thua có dấu ✕. Góc trên bên trái có các ô vuông nhỏ, mỗi ô là một đối thủ: ô cho thấy đoạn hang quanh người đó lúc này, kèm tên và số mét; người đã thua có ô tối đi và dấu ✕. Mép dưới màn hình có thanh **emoji nhanh** (👌 OK, 👋 Hello, 🎉 Yahoo!, 😠 Grừ!, 😱 Sợ quá!, 😂 Haha, 💪 Cố lên!, 😮 Wow!): chạm một cái là gửi cho những người cùng đua. Bong bóng của người khác hiện trên ô vuông của họ, của bạn thì hiện ngay trên thanh. Mỗi giây gửi được một cái; người đã thua vẫn gửi được tới khi cuộc đua kết thúc. Ai leo cao nhất thắng (bằng mét thì xét điểm), người rời cuộc đua xếp cuối. **ĐUA LẠI** đưa bạn về phòng ở trạng thái sẵn sàng.
 - **Thông báo:** trong phòng, bấm **BẬT THÔNG BÁO** (trình duyệt hỏi quyền một lần). Khi bạn đã thoát game hoặc để game chạy nền, máy sẽ báo khi có tin nhắn mới, khi có người vào phòng chờ (mỗi người tối đa một lần mỗi phút), và khi một cuộc đua bắt đầu. Bấm vào thông báo là mở thẳng phòng Gia Đình. Mỗi người có thể bật trên nhiều máy (tối đa 4). Đăng xuất thì máy đó thôi nhận thông báo. Trên iPhone/iPad, thông báo chỉ chạy khi game đã được **thêm vào Màn hình chính** và mở từ đó (iOS 16.4 trở lên). Bản xem thử trên máy (localhost) chỉ có thông báo khi mở với `?sw`.
-- **Máy chủ:** một Cloudflare Worker với Durable Object trong thư mục [server/](../server) (gói miễn phí). Nó chỉ chuyển tín hiệu và thông tin cuộc đua; âm thanh đi thẳng giữa các máy (WebRTC), khi mạng chặn thì qua TURN của Cloudflare. Luật của phòng nằm trong [family-room.ts](../assets/scripts/logic/family-room.ts) và có test.
+- **Máy chủ:** một Cloudflare Worker với Durable Object trong thư mục [server/](../server) (gói miễn phí). Nó chuyển chat và thông tin cuộc đua, và giữ khóa của Realtime SFU: game gọi SFU qua đường `/sfu/` của Worker (kèm mã PIN), nên khóa không bao giờ nằm trong game. Luật của phòng nằm trong [family-room.ts](../assets/scripts/logic/family-room.ts) và có test.
 - **Mã PIN không nằm trong code** (repo công khai). Chúng chỉ được lưu dưới dạng biến bí mật `PINS` trên Cloudflare, dạng JSON `{"<mã>": "bo" | "khoi" | "nguyen", ...}`.
 
 Triển khai và thay mã (chạy trong thư mục `server`):
@@ -50,7 +50,10 @@ npm install
 npx wrangler login              # đăng nhập Cloudflare trên trình duyệt
 npx wrangler deploy             # in ra địa chỉ dạng https://khoi-nguyen-room.<tên>.workers.dev
 npx wrangler secret put PINS    # dán JSON các mã PIN
-# Tùy chọn, để voice chạy cả trên mạng 4G khó tính: tạo TURN key trong Cloudflare (Realtime → TURN)
+# Gọi video: tạo app trong Cloudflare (Realtime → Serverless SFU), rồi lưu App ID và App Secret
+npx wrangler secret put REALTIME_SFU_APP_ID
+npx wrangler secret put REALTIME_SFU_BEARER_TOKEN
+# Tùy chọn, để cuộc gọi chạy cả trên mạng 4G khó tính: tạo TURN key trong Cloudflare (Realtime → TURN)
 npx wrangler secret put TURN_KEY_ID
 npx wrangler secret put TURN_KEY_API_TOKEN
 # Thông báo: tạo khóa ký VAPID và lưu thẳng thành biến bí mật VAPID_JWK (khóa không hiện ra màn hình).
@@ -61,7 +64,7 @@ node scripts/make-vapid-key.mjs --dev   # khóa riêng cho wrangler dev, ghi và
 
 Sau khi triển khai, ghi địa chỉ `wss://…workers.dev/room` vào `PROD_URL` trong [family-link.ts](../assets/scripts/net/family-link.ts). Khi `PROD_URL` còn trống, nút GIA ĐÌNH bị ẩn trên bản web.
 
-Thử trên máy: tạo `server/.dev.vars` (đã bị git bỏ qua) với `PINS={"111111":"bo","222222":"khoi","333333":"nguyen"}`, chạy `npx wrangler dev --port 8787` trong `server`, rồi `npm run preview`; bản chạy ở localhost tự nối tới `ws://localhost:8787/room`.
+Thử trên máy: tạo `server/.dev.vars` (đã bị git bỏ qua) với `PINS={"111111":"bo","222222":"khoi","333333":"nguyen"}` (thêm `REALTIME_SFU_APP_ID=...` và `REALTIME_SFU_BEARER_TOKEN=...` nếu muốn thử gọi video), chạy `npx wrangler dev --port 8787` trong `server`, rồi `npm run preview`; bản chạy ở localhost tự nối tới `ws://localhost:8787/room`.
 
 ## Chạy game
 

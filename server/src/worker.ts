@@ -1,21 +1,29 @@
 /**
- * Cloudflare Worker for the family room (voice chat signalling and 3-player races).
+ * Cloudflare Worker for the family room (video call, chat and 3-player races).
  *
- * GET /room  (WebSocket upgrade) → the single "family" Durable Object, which runs RoomCore.
+ * GET /room   (WebSocket upgrade) → the single "family" Durable Object, which runs RoomCore.
+ * /sfu/<path> → the few Cloudflare Realtime SFU calls a video call needs (members only, by PIN).
  * Secrets (set with `npx wrangler secret put <NAME>`; never committed):
- *   PINS                JSON object mapping each 6-digit PIN to a member id ("bo" | "khoi" | "nguyen")
- *   TURN_KEY_ID         Cloudflare Realtime TURN key id      (optional; without it only STUN is used)
- *   TURN_KEY_API_TOKEN  Cloudflare Realtime TURN key token   (optional)
- *   VAPID_JWK           P-256 private key (JWK) that signs notifications (optional; without it
- *                       there are no notifications). Make it with: node scripts/make-vapid-key.mjs
+ *   PINS                       JSON object mapping each 6-digit PIN to a member id ("bo" | "khoi" | "nguyen")
+ *   REALTIME_SFU_APP_ID        Realtime SFU app id     (optional; without both there are no video calls)
+ *   REALTIME_SFU_BEARER_TOKEN  Realtime SFU app secret (optional)
+ *   TURN_KEY_ID                Cloudflare Realtime TURN key id    (optional; without it only STUN is used)
+ *   TURN_KEY_API_TOKEN         Cloudflare Realtime TURN key token (optional)
+ *   VAPID_JWK                  P-256 private key (JWK) that signs notifications (optional; without it
+ *                              there are no notifications). Make it with: node scripts/make-vapid-key.mjs
  */
 import { DurableObject } from 'cloudflare:workers';
-import { MemberId, RoomConn, RoomCore, RoomPush, SavedRoom, ServerMessage, parsePins } from '../../assets/scripts/logic/family-room';
+import {
+    CALLS_ENABLED, CallInfo, MemberId, RoomConn, RoomCore, RoomPush, SavedRoom, ServerMessage, parsePins,
+} from '../../assets/scripts/logic/family-room';
+import { PIN_HEADER, SfuApp, proxySfu } from './sfu-proxy';
 import { Vapid, loadVapid, sendPush, vapidPublicKey } from './web-push';
 
 export interface Env {
     ROOM: DurableObjectNamespace<FamilyRoom>;
     PINS?: string;
+    REALTIME_SFU_APP_ID?: string;
+    REALTIME_SFU_BEARER_TOKEN?: string;
     TURN_KEY_ID?: string;
     TURN_KEY_API_TOKEN?: string;
     VAPID_JWK?: string;
@@ -31,14 +39,37 @@ const ROOM_KEY = 'room';
 /** Who sends the notifications, for the push services: the game's site. */
 const PUSH_SUBJECT = 'https://khanhnx2.github.io/khoiofthemask/';
 
+/** The SFU app, when calls are switched on and both of its secrets are set. */
+function sfuApp(env: Env): SfuApp | null {
+    if (!CALLS_ENABLED || !env.REALTIME_SFU_APP_ID || !env.REALTIME_SFU_BEARER_TOKEN) return null;
+    return { appId: env.REALTIME_SFU_APP_ID, token: env.REALTIME_SFU_BEARER_TOKEN };
+}
+
 export default {
     async fetch(request: Request, env: Env): Promise<Response> {
         const url = new URL(request.url);
-        if (url.pathname !== '/room') return new Response('Khôi & Nguyên family room', { status: 200 });
-        if (request.headers.get('Upgrade') !== 'websocket') return new Response('Expected WebSocket', { status: 426 });
         const origin = request.headers.get('Origin') ?? '';
         const allowed = (env.ALLOWED_ORIGINS ?? '').split(',').map((s) => s.trim()).filter(Boolean);
-        if (allowed.length > 0 && !allowed.includes(origin)) return new Response('Forbidden', { status: 403 });
+        const originOk = allowed.length === 0 || allowed.includes(origin);
+
+        if (url.pathname.startsWith('/sfu/')) {
+            // Called with fetch from the game's site: answer the browser's CORS checks.
+            const cors: Record<string, string> = originOk ? {
+                'Access-Control-Allow-Origin': origin || '*',
+                'Access-Control-Allow-Methods': 'POST, PUT',
+                'Access-Control-Allow-Headers': `Content-Type, ${PIN_HEADER}`,
+                Vary: 'Origin',
+            } : {};
+            if (!originOk) return new Response('Forbidden', { status: 403 });
+            if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
+            const app = sfuApp(env);
+            if (!app) return new Response('video calls are off', { status: 503, headers: cors });
+            return proxySfu(request, url.pathname.slice('/sfu/'.length), app, parsePins(env.PINS), cors);
+        }
+
+        if (url.pathname !== '/room') return new Response('Khôi & Nguyên family room', { status: 200 });
+        if (request.headers.get('Upgrade') !== 'websocket') return new Response('Expected WebSocket', { status: 426 });
+        if (!originOk) return new Response('Forbidden', { status: 403 });
         const room = env.ROOM.get(env.ROOM.idFromName('family'));
         return room.fetch(request);
     },
@@ -46,14 +77,14 @@ export default {
 
 interface Attachment {
     member: MemberId | null;
-    voice: boolean;
+    call?: CallInfo | null;
     ready: boolean;
     away?: boolean;
 }
 
 /**
  * One room for the whole family. Uses hibernatable WebSockets: each socket's member and
- * voice flag live in its attachment, so they survive the object sleeping between messages.
+ * call details live in its attachment, so they survive the object sleeping between messages.
  */
 export class FamilyRoom extends DurableObject<Env> {
     private readonly core: RoomCore;
@@ -73,6 +104,7 @@ export class FamilyRoom extends DurableObject<Env> {
                 save: (room) => ctx.storage.kv.put(ROOM_KEY, room),
             },
             this.pusher(env.VAPID_JWK),
+            sfuApp(env) !== null,
         );
     }
 
@@ -97,7 +129,7 @@ export class FamilyRoom extends DurableObject<Env> {
     async fetch(): Promise<Response> {
         const pair = new WebSocketPair();
         const [client, server] = Object.values(pair);
-        server.serializeAttachment({ member: null, voice: false, ready: false } satisfies Attachment);
+        server.serializeAttachment({ member: null, call: null, ready: false } satisfies Attachment);
         this.ctx.acceptWebSocket(server);
         return new Response(null, { status: 101, webSocket: client });
     }
@@ -119,13 +151,13 @@ export class FamilyRoom extends DurableObject<Env> {
     private wrap(ws: WebSocket): RoomConn {
         let conn = this.wrappers.get(ws);
         if (conn) return conn;
-        const read = (): Attachment => (ws.deserializeAttachment() as Attachment | null) ?? { member: null, voice: false, ready: false };
+        const read = (): Attachment => (ws.deserializeAttachment() as Attachment | null) ?? { member: null, call: null, ready: false };
         const write = (patch: Partial<Attachment>) => ws.serializeAttachment({ ...read(), ...patch });
         conn = {
             get member() { return read().member; },
             set member(member: MemberId | null) { write({ member }); },
-            get voice() { return read().voice; },
-            set voice(voice: boolean) { write({ voice }); },
+            get call() { return read().call ?? null; },
+            set call(call: CallInfo | null) { write({ call }); },
             get ready() { return !!read().ready; },
             set ready(ready: boolean) { write({ ready }); },
             get away() { return !!read().away; },
